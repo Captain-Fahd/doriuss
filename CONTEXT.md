@@ -50,7 +50,7 @@ Planned principles (`IMPLEMENTATION_PLAN.md` §4):
 | Data | PostgreSQL 17 (Compose), Spring Data JPA, Flyway dependencies | Redis |
 | Auth | Spring Security 7, BCrypt, JJWT 0.13.0 (HS256, 7-day tokens), JWT filter | Refresh tokens (Phase 6) |
 | Other backend | Validation starter, Lombok, devtools; Testcontainers for tests | WebSocket + STOMP, LiveKit server SDK |
-| Client | Flutter, Dart `^3.12.2`, `http` | `flutter_secure_storage`, `go_router`, `provider`, Riverpod, `stomp_dart_client`, `livekit_client` |
+| Client | Flutter, Dart `^3.12.2`, `http`, `flutter_secure_storage`, `go_router`, `provider` | Riverpod, `stomp_dart_client`, `livekit_client` |
 | Deploy | `backend/Dockerfile`, `docker-compose.yml` (app + db) | Redis service, Caddy, VPS |
 
 **Decisions that override the older docs**
@@ -75,14 +75,20 @@ backend/                              Spring Boot app (io.github.cptfahd.backend
   src/main/resources/db/migration/    V1 users, V2 display_name
   Dockerfile
 client/                               Flutter app, Windows target first
-  lib/main.dart                       App entry and the whole ping screen (MVVM in one file)
+  lib/main.dart                       Wiring: storage → ApiClient → AuthRepository → providers + router
+  lib/router.dart                     go_router routes and the authRedirect guard
+  lib/core/                           ApiClient, typed exceptions, TokenStorage, API_BASE_URL
+  lib/auth/                           models, AuthRepository, AuthViewModel (sealed AuthState),
+                                      login/register screens, validators
+  lib/home/                           Home screen + authenticated ping
   lib/ping.dart                       Ping model, the hand-written fromJson pattern to follow
+  test/                               unit + widget tests against an in-memory FakeBackend
 docker-compose.yml                    app (:8000) + db (:5432)
 ```
 
 ## Current state
 
-**Phase 1 backend is done (B1–B11) and passes the integration checkpoint.** All four checkpoint calls were run against the real Compose build on 2026-12-05. The suite has 26 tests and runs against Postgres in Testcontainers, so Docker must be running.
+**Phase 1 is code-complete: backend B1–B11 and client F1–F8.** The backend passes the integration checkpoint. All four checkpoint calls were run against the real Compose build on 2026-12-05. The suite has 26 tests and runs against Postgres in Testcontainers, so Docker must be running.
 
 | Task | Status | Notes |
 |---|---|---|
@@ -93,18 +99,23 @@ docker-compose.yml                    app (:8000) + db (:5432)
 | B10 Filter chain | Done | `/api/v1/auth/**` public, everything else 401 without a token; CORS from `app.cors.allowed-origins` |
 | B11 JWT filter | Done | Invalid/stale tokens fall through to the 401 entry point rather than erroring |
 | Extra | Done | `GET /api/v1/users/me` so the client can validate a stored token at startup |
-| F1–F8 Flutter auth | Not started | |
+| F1 Dependencies | Done | Windows build needs the **C++ ATL** component of VS Build Tools (for `flutter_secure_storage`) |
+| F2–F4 Models, repository, view model | Done | `ApiClient` reads the token from `TokenStorage` (not `AuthRepository`) to avoid a dependency cycle |
+| F5–F6 Screens | Done | Register logs straight in afterwards; server field errors show under the field |
+| F7 ApiClient | Done | A 401 on a request that carried a token clears it and emits on `unauthorized`, which signs the user out |
+| F8 Route guard | Done | `AuthLoading` never redirects, so there's no login flash at startup |
 
-**Next step:** F1 → F2 → F3 + F7 → F4 → F5 + F6 → F8. Mirror the server's username rule on the client: 3–32 characters, `^[A-Za-z0-9_.]+$`. Password: 8–72 characters.
+The client has 25 tests (`flutter test`). Its data layer was also run once against the live Compose backend. **Not yet run on Windows.**
+
+**Next step:** run the app on Windows against the real backend, then start Phase 2. Validation rules are mirrored in `client/lib/auth/auth_validators.dart` and `RegisterRequest.java`; change both together.
 
 ## Known issues
 
 1. **`display_name` is nullable in the database** (V2) but `nullable = false` on the entity. Registration always sets it; a V3 migration with `SET NOT NULL` would make them agree.
-2. **Client error handling is narrow.** `ApiViewModel.pingApi` only catches `HttpException`, pings twice on startup, and hard-codes `localhost:8000`. The ping screen now gets a 401 until the client sends a token (F7).
-3. **Port 8000 may be in use locally** by other dev tools. Compose binds `8000:8000`.
-4. **Minor:** the Dockerfile's stage comments are swapped; some `pom.xml` entries pin versions the parent already manages; `.idea/` files are tracked.
+2. **Port 8000 may be in use locally** by other dev tools. Compose binds `8000:8000`.
+3. **Minor:** the Dockerfile's stage comments are swapped; some `pom.xml` entries pin versions the parent already manages; `.idea/` files are tracked.
 
-Resolved since the last snapshot: missing migrations, the `Message` UUID/IDENTITY mapping (entity removed until Phase 3), the Compose database name, hard-coded credentials (now in `.env`), package-by-layer for auth, and `BackendApplicationTests` needing a manual database.
+Resolved since the last snapshot: missing migrations, the `Message` UUID/IDENTITY mapping (entity removed until Phase 3), the Compose database name, hard-coded credentials (now in `.env`), package-by-layer for auth, `BackendApplicationTests` needing a manual database, and the client's narrow ping error handling.
 
 ## Conventions
 
@@ -134,7 +145,8 @@ docker compose up db             # Postgres only
 cd backend && ./mvnw spring-boot:run   # needs SPRING_DATASOURCE_* and JWT_SECRET set
 
 cd backend && ./mvnw test        # needs Docker (Testcontainers)
-cd client && flutter run -d windows
+cd client && flutter run -d windows   # add --dart-define=API_BASE_URL=http://host:port to change the backend
+cd client && flutter test
 ```
 
 The backend listens on `:8000`, and Postgres on `:5432`.
