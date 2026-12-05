@@ -1,147 +1,61 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:flutter/material.dart';
-import 'ping.dart';
-import 'package:http/http.dart';
+import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+
+import 'auth/auth_repository.dart';
+import 'auth/auth_view_model.dart';
+import 'core/api_client.dart';
+import 'core/token_storage.dart';
+import 'home/home_view_model.dart';
+import 'home/ping_repository.dart';
+import 'router.dart';
 
 void main() {
-  runApp(const MainApp());
+  final tokenStorage = SecureTokenStorage();
+  final apiClient = ApiClient(tokenStorage: tokenStorage);
+  final authRepository = AuthRepository(apiClient: apiClient, tokenStorage: tokenStorage);
+
+  runApp(DoriussApp(
+    apiClient: apiClient,
+    authViewModel: AuthViewModel(authRepository, unauthorized: apiClient.unauthorized)
+      ..checkStoredAuth(),
+  ));
 }
 
-class MainApp extends StatelessWidget {
-  const MainApp({super.key});
+class DoriussApp extends StatefulWidget {
+  const DoriussApp({super.key, required this.apiClient, required this.authViewModel});
+
+  final ApiClient apiClient;
+  final AuthViewModel authViewModel;
+
+  @override
+  State<DoriussApp> createState() => _DoriussAppState();
+}
+
+class _DoriussAppState extends State<DoriussApp> {
+  // Built once: rebuilding GoRouter would reset navigation.
+  late final GoRouter _router = buildRouter(widget.authViewModel);
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      home: ApiView()
-    );
-  }
-}
-
-class ApiModel {
-  Future<Ping> getApiHealth() async {
-    final uri = Uri.http(
-      'localhost:8000',
-      '/api/v1/ping'
-    );
-
-    final response = await get(uri);
-
-    if (response.statusCode != 200) {
-      throw const HttpException('Failed to update resource');
-    }
-
-    return Ping.fromJson(jsonDecode(response.body) as Map<String, Object?>);
-  }
-}
-
-
-class ApiView extends StatefulWidget {
-  const ApiView({super.key});
-
-  @override
-  State<ApiView> createState() => _ApiViewState();
-}
-
-class ApiViewModel extends ChangeNotifier{
-  final ApiModel model;
-
-  Ping? ping;
-  Exception? error;
-  bool isLoading = false;
-
-  ApiViewModel(this.model) {
-    pingApi();
-  }
-
-  Future<void> pingApi() async {
-    isLoading = true;
-    notifyListeners();
-    try{
-      ping = await model.getApiHealth();
-      error = null;
-      print('Ping health checked ${ping!.message}');
-    } on HttpException catch (e) {
-      error = e;
-      print('Error checking health ${e.message}');
-      ping = null;
-    }
-    isLoading = false;
-    notifyListeners();
-  }
-}
-
-class _ApiViewState extends State<ApiView> {
-  final ApiViewModel viewModel = ApiViewModel(ApiModel());
-
-  @override
-  void initState() {
-    super.initState();
-    viewModel.pingApi();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('API healthcheck')),
-      body: ListenableBuilder(
-          listenable: viewModel,
-          builder: (context, child) {
-            return switch ((
-            viewModel.isLoading,
-            viewModel.ping,
-            viewModel.error,
-            )) {
-            (true, _, _) => const CircularProgressIndicator(),
-            (_, _, final Exception e) => Text('Error: $e'),
-            (_,final ping?, _) =>  ApiPage(
-              ping: ping,
-              pingApi: viewModel.pingApi,
-            ),
-            _ => const Text('Something went wrong'),
-            };
-          }
+    return MultiProvider(
+      providers: [
+        Provider<ApiClient>.value(value: widget.apiClient),
+        ChangeNotifierProvider<AuthViewModel>.value(value: widget.authViewModel),
+        ChangeNotifierProvider<HomeViewModel>(
+          create: (context) => HomeViewModel(PingRepository(context.read<ApiClient>())),
+        ),
+      ],
+      child: MaterialApp.router(
+        title: 'Doriuss',
+        theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
+        darkTheme: ThemeData(
+          colorSchemeSeed: Colors.indigo,
+          brightness: Brightness.dark,
+          useMaterial3: true,
+        ),
+        routerConfig: _router,
       ),
-    );
-  }
-}
-
-class ApiPage extends StatelessWidget {
-  const ApiPage({super.key, required this.ping, required this.pingApi});
-
-  final Ping ping;
-
-  final VoidCallback pingApi;
-
-  @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      child: Column(
-        children: [
-          ApiWidget(ping: ping),
-          ElevatedButton(onPressed: pingApi, child: const Text('Ping API'),
-          ),
-        ]
-      )
-    );
-  }
-}
-
-class ApiWidget extends StatelessWidget {
-  const ApiWidget({super.key, required this.ping});
-
-  final Ping ping;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(8.0),
-      child: Column(
-        spacing: 10,
-        children: [Text(ping.toString())],
-    )
     );
   }
 }
