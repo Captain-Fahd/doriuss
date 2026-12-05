@@ -10,6 +10,8 @@ import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import com.jayway.jsonpath.JsonPath;
+import java.util.UUID;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -39,6 +41,9 @@ class AuthControllerTest {
 
     @Autowired
     PasswordEncoder passwordEncoder;
+
+    @Autowired
+    JwtService jwtService;
 
     @BeforeEach
     void cleanDatabase() {
@@ -121,6 +126,125 @@ class AuthControllerTest {
     @Test
     void protectedRouteWithoutTokenReturns401() throws Exception {
         mockMvc.perform(get("/api/v1/ping"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    // ---- B9 login -------------------------------------------------------------------------
+
+    private void register(String username, String email, String password) throws Exception {
+        mockMvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(username, email, password)))
+                .andExpect(status().isCreated());
+    }
+
+    private String login(String email, String password) throws Exception {
+        String json = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email": "%s", "password": "%s"}
+                                """.formatted(email, password)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        return JsonPath.read(json, "$.token");
+    }
+
+    @Test
+    void loginReturnsTokenAndProfile() throws Exception {
+        register("johndoe", "john@example.com", "Password123");
+
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email": "JOHN@example.com", "password": "Password123"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token", notNullValue()))
+                .andExpect(jsonPath("$.id", notNullValue()))
+                .andExpect(jsonPath("$.username").value("johndoe"))
+                .andExpect(jsonPath("$.email").value("john@example.com"))
+                .andExpect(jsonPath("$.passwordHash").doesNotExist());
+    }
+
+    @Test
+    void loginWithWrongPasswordAndUnknownEmailGiveIdentical401() throws Exception {
+        register("johndoe", "john@example.com", "Password123");
+
+        String wrongPassword = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email": "john@example.com", "password": "nope-nope"}
+                                """))
+                .andExpect(status().isUnauthorized())
+                .andReturn().getResponse().getContentAsString();
+
+        String unknownEmail = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email": "ghost@example.com", "password": "Password123"}
+                                """))
+                .andExpect(status().isUnauthorized())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(wrongPassword).isEqualTo(unknownEmail).contains("credentials");
+    }
+
+    @Test
+    void loginWithBlankFieldsReturns400() throws Exception {
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\": \"\", \"password\": \"\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.email", notNullValue()))
+                .andExpect(jsonPath("$.errors.password", notNullValue()));
+    }
+
+    // ---- B11 JWT filter / integration checkpoint ------------------------------------------
+
+    @Test
+    void pingWithValidTokenReturns200() throws Exception {
+        register("johndoe", "john@example.com", "Password123");
+        String token = login("john@example.com", "Password123");
+
+        mockMvc.perform(get("/api/v1/ping").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("pong"));
+    }
+
+    @Test
+    void pingWithGarbageTokenReturns401() throws Exception {
+        mockMvc.perform(get("/api/v1/ping").header("Authorization", "Bearer not.a.jwt"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void tokenForDeletedUserReturns401() throws Exception {
+        String token = jwtService.generateToken(UUID.randomUUID());
+
+        mockMvc.perform(get("/api/v1/ping").header("Authorization", "Bearer " + token))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void staleTokenDoesNotBlockPublicRoutes() throws Exception {
+        mockMvc.perform(post("/api/v1/auth/register")
+                        .header("Authorization", "Bearer expired-or-garbage")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("johndoe", "john@example.com", "Password123")))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void meReturnsCurrentUser() throws Exception {
+        register("johndoe", "john@example.com", "Password123");
+        String token = login("john@example.com", "Password123");
+
+        mockMvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value("johndoe"))
+                .andExpect(jsonPath("$.passwordHash").doesNotExist());
+
+        mockMvc.perform(get("/api/v1/users/me"))
                 .andExpect(status().isUnauthorized());
     }
 }

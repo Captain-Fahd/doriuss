@@ -1,5 +1,7 @@
 package io.github.cptfahd.backend.auth;
 
+import io.github.cptfahd.backend.auth.dto.AuthResponse;
+import io.github.cptfahd.backend.auth.dto.LoginRequest;
 import io.github.cptfahd.backend.auth.dto.RegisterRequest;
 import io.github.cptfahd.backend.auth.dto.UserResponse;
 import jakarta.validation.Valid;
@@ -18,5 +20,10 @@ public class AuthController {
     @ResponseStatus(HttpStatus.CREATED)
     public UserResponse register(@Valid @RequestBody RegisterRequest request) {
         return authService.register(request);
+    }
+
+    @PostMapping("/login")
+    public AuthResponse login(@Valid @RequestBody LoginRequest request) {
+        return authService.login(request);
     }
 }

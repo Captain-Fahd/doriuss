@@ -4,6 +4,7 @@ import io.github.cptfahd.backend.auth.DuplicateFieldException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -44,5 +45,12 @@ public class GlobalExceptionHandler {
     @ResponseStatus(HttpStatus.CONFLICT)
     public ErrorResponse handleIntegrity(DataIntegrityViolationException ex) {
         return ErrorResponse.of("request", "conflicts with an existing record");
+    }
+
+    /** Same body for unknown email and wrong password, so attackers can't tell which. */
+    @ExceptionHandler(AuthenticationException.class)
+    @ResponseStatus(HttpStatus.UNAUTHORIZED)
+    public ErrorResponse handleAuthentication(AuthenticationException ex) {
+        return ErrorResponse.of("credentials", "invalid email or password");
     }
 }
