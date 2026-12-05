@@ -2,7 +2,7 @@
 
 Orientation for anyone (human or AI) picking up this repo: what it is, where it stands, and what doesn't match the plan.
 
-*Snapshot: 2026-10-31, at commit `b2b7923` (2026-07-12). Update "Current state" and "Known issues" as work lands.*
+*Snapshot: 2026-12-05, on branch `feat/phase1-auth`. Update "Current state" and "Known issues" as work lands.*
 
 **Where to look for what**
 
@@ -48,8 +48,8 @@ Planned principles (`IMPLEMENTATION_PLAN.md` §4):
 |---|---|---|
 | Backend | Java 21, Spring Boot **4.1.0**, Maven wrapper | |
 | Data | PostgreSQL 17 (Compose), Spring Data JPA, Flyway dependencies | Redis |
-| Auth | Spring Security starter, JJWT 0.13.0 (dependencies only) | BCrypt config, JWT service and filter |
-| Other backend | Validation starter, Lombok, devtools | WebSocket + STOMP, LiveKit server SDK |
+| Auth | Spring Security 7, BCrypt, JJWT 0.13.0 (HS256, 7-day tokens), JWT filter | Refresh tokens (Phase 6) |
+| Other backend | Validation starter, Lombok, devtools; Testcontainers for tests | WebSocket + STOMP, LiveKit server SDK |
 | Client | Flutter, Dart `^3.12.2`, `http` | `flutter_secure_storage`, `go_router`, `provider`, Riverpod, `stomp_dart_client`, `livekit_client` |
 | Deploy | `backend/Dockerfile`, `docker-compose.yml` (app + db) | Redis service, Caddy, VPS |
 
@@ -65,10 +65,14 @@ Planned principles (`IMPLEMENTATION_PLAN.md` §4):
 backend/                              Spring Boot app (io.github.cptfahd.backend)
   src/main/java/.../
     BackendApplication.java
-    web/PingController.java           GET /api/v1/ping
-    model/User.java                   JPA entity (Phase 1)
-    model/Message.java                JPA entity (early Phase 3 stub)
+    auth/                             User, UserRepository, AuthController (/register, /login),
+                                      AuthService, JwtService, JwtAuthenticationFilter, AuthUser, dto/
+    users/UserController.java         GET /api/v1/users/me
+    common/                           GlobalExceptionHandler + ErrorResponse ({ "errors": {...} })
+    config/SecurityConfig.java        filter chain, CORS, AuthenticationManager, BCrypt
+    web/PingController.java           GET /api/v1/ping (authenticated)
   src/main/resources/application.properties
+  src/main/resources/db/migration/    V1 users, V2 display_name
   Dockerfile
 client/                               Flutter app, Windows target first
   lib/main.dart                       App entry and the whole ping screen (MVVM in one file)
@@ -78,49 +82,29 @@ docker-compose.yml                    app (:8000) + db (:5432)
 
 ## Current state
 
-**Phase 0 (foundations) is done; Phase 1 (auth) is in progress.** The last commit is labelled "Phases B1–B4", but the tree shows B3 is still missing:
+**Phase 1 backend is done (B1–B11) and passes the integration checkpoint.** All four checkpoint calls were run against the real Compose build on 2026-12-05. The suite has 26 tests and runs against Postgres in Testcontainers, so Docker must be running.
 
 | Task | Status | Notes |
 |---|---|---|
-| B1 Maven dependencies | Done | The backend compiles (`mvnw compile`, checked at this snapshot) |
-| B2 Postgres + Compose | Mostly done | See known issues 3 and 4 |
-| B3 Flyway `users` migration | **Not done** | No `db/migration` directory exists |
-| B4 User entity | Done | Lives in `model/`; the task doc expects `auth/` |
-| B5–B11 repository, BCrypt, register, JWT, login, filter chain | Not started | |
-| F1–F8 Flutter auth | Not started | Start after the backend passes the integration checkpoint |
+| B1–B6 | Done | |
+| B7 Register | Done | 201 / 400 field errors / 409 taken (username and email compared lowercased) |
+| B8 JWT | Done | `JwtService`; secret from `JWT_SECRET` (≥ 32 bytes, app refuses to start otherwise) |
+| B9 Login | Done | `AuthenticationManager` + `DaoAuthenticationProvider`; returns `{ token, id, username, displayName, email }` |
+| B10 Filter chain | Done | `/api/v1/auth/**` public, everything else 401 without a token; CORS from `app.cors.allowed-origins` |
+| B11 JWT filter | Done | Invalid/stale tokens fall through to the 401 entry point rather than erroring |
+| Extra | Done | `GET /api/v1/users/me` so the client can validate a stored token at startup |
+| F1–F8 Flutter auth | Not started | |
 
-**Implementation order:** B1 → B2 → B3 → B4 + B5 → B6 → B7 + B10 → B8 → B9 → B11, then F1 → F2 → F3 + F7 → F4 → F5 + F6 → F8.
-
-**Next step:** write `V1__create_users_table.sql` (B3) and resolve known issue 1, then continue with B5.
+**Next step:** F1 → F2 → F3 + F7 → F4 → F5 + F6 → F8. Mirror the server's username rule on the client: 3–32 characters, `^[A-Za-z0-9_.]+$`. Password: 8–72 characters.
 
 ## Known issues
 
-Found by reading the code. Only the compile was run; the runtime effects below are expected behaviour and haven't been observed.
+1. **`display_name` is nullable in the database** (V2) but `nullable = false` on the entity. Registration always sets it; a V3 migration with `SET NOT NULL` would make them agree.
+2. **Client error handling is narrow.** `ApiViewModel.pingApi` only catches `HttpException`, pings twice on startup, and hard-codes `localhost:8000`. The ping screen now gets a 401 until the client sends a token (F7).
+3. **Port 8000 may be in use locally** by other dev tools. Compose binds `8000:8000`.
+4. **Minor:** the Dockerfile's stage comments are swapped; some `pom.xml` entries pin versions the parent already manages; `.idea/` files are tracked.
 
-**Blocking**
-
-1. **The app should fail to start.** `ddl-auto=validate` requires tables to exist, but there are no migrations to create `users` or `messages`. B3 fixes `users`. `Message` also needs a migration, or should be removed until Phase 3.
-2. **`Message.id` combines `UUID` with `GenerationType.IDENTITY`.** Postgres identity columns are integer-only, so this mapping should fail. `User` uses `GenerationType.UUID`, which is the pattern to copy.
-
-**Configuration**
-
-3. **Database name mismatch in Compose.** The container creates `doriuss_postgres`, but the app connects to `jdbc:postgresql://db:5432/postgres`. Connections should still succeed, because the default `postgres` database exists, so the data would silently land in the wrong database.
-4. **Credentials are hard-coded.** `secret` appears in `docker-compose.yml` and as the fallback in `application.properties`, which B2 says to avoid. There is no `.env` file or root `.gitignore` entry for one yet. The fallback username (`postgres`) also doesn't match the container's user (`doriuss_postgres`), so running the backend outside Compose needs `SPRING_DATASOURCE_*` set.
-
-**Behaviour changes to expect**
-
-5. **`/api/v1/ping` now needs authentication.** Adding the Security starter locks every route by default, and there is no `SecurityFilterChain` yet. The Flutter ping screen should show an error until B10 is in place.
-6. **`BackendApplicationTests` needs a working database and schema**, since `@SpringBootTest` loads the full context. It can't pass until issues 1 and 2 are fixed.
-
-**Drift and cleanup**
-
-7. **Packages are by layer** (`model/`, `web/`), against principle 1. `PHASE_1_TASKS.md` expects a feature package, `auth/`, so `User` should move there during B5–B11.
-8. **`Message` doesn't match the domain model.** It uses `text` rather than `content`, has no `channel_id` or `author_id`, and uses `LocalDateTime` where `User` uses `OffsetDateTime`. It also has unused imports. The plan wants timezone-aware timestamps.
-9. **Client error handling is narrow.** `ApiViewModel.pingApi` only catches `HttpException`, so a connection failure goes uncaught. It also pings twice on startup, from both the constructor and `initState`. The API host is hard-coded to `localhost:8000`.
-10. **Minor items:**
-    - The Dockerfile's stage comments are swapped ("Run stage" labels the build stage).
-    - Some starters in `pom.xml` pin `4.1.0` when the parent already manages that version.
-    - Seven `.idea/` files are tracked, which produces noise like the current `Dart_Packages.xml` change.
+Resolved since the last snapshot: missing migrations, the `Message` UUID/IDENTITY mapping (entity removed until Phase 3), the Compose database name, hard-coded credentials (now in `.env`), package-by-layer for auth, and `BackendApplicationTests` needing a manual database.
 
 ## Conventions
 
@@ -141,15 +125,15 @@ Found by reading the code. Only the compile was run; the runtime effects below a
 
 ## Running it
 
-Run from the repo root unless noted. Given known issues 1 and 2, the backend won't start until they're fixed.
+Run from the repo root unless noted. Copy `.env.example` to `.env` and fill in every value, including `JWT_SECRET` (e.g. `openssl rand -base64 48`).
 
 ```sh
 docker compose up --build        # backend + Postgres
 
 docker compose up db             # Postgres only
-cd backend && ./mvnw spring-boot:run   # needs SPRING_DATASOURCE_* set (issue 4)
+cd backend && ./mvnw spring-boot:run   # needs SPRING_DATASOURCE_* and JWT_SECRET set
 
-cd backend && ./mvnw test        # needs the database running
+cd backend && ./mvnw test        # needs Docker (Testcontainers)
 cd client && flutter run -d windows
 ```
 
