@@ -11,6 +11,9 @@ import 'home/ping_repository.dart';
 import 'router.dart';
 
 void main() {
+  // Plugins (secure storage) need the binding before runApp, since
+  // checkStoredAuth() reads the token immediately.
+  WidgetsFlutterBinding.ensureInitialized();
   final tokenStorage = SecureTokenStorage();
   final apiClient = ApiClient(tokenStorage: tokenStorage);
   final authRepository = AuthRepository(apiClient: apiClient, tokenStorage: tokenStorage);
