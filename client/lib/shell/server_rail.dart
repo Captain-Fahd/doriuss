@@ -2,71 +2,80 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/brand.dart';
+import '../core/theme.dart';
 import '../servers/servers_notifier.dart';
 import 'dialogs.dart';
 
-/// The far-left column: Home, the user's servers, and "add a server".
+/// The far-left column, straight on the window canvas: the Doriuss mark (Home),
+/// the user's servers as gradient tiles, and "add a server".
 class ServerRail extends ConsumerWidget {
   const ServerRail({super.key, required this.selectedServerId});
 
   /// Null on the home screen.
   final String? selectedServerId;
 
-  static const width = 72.0;
+  static const width = 76.0;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final servers = ref.watch(serversProvider);
-    final scheme = Theme.of(context).colorScheme;
+    final p = Palette.of(context);
 
     return Material(
-      color: scheme.surfaceContainerHighest,
+      type: MaterialType.transparency,
       child: SizedBox(
         width: width,
         child: ListView(
-          padding: const EdgeInsets.symmetric(vertical: 12),
+          padding: const EdgeInsets.symmetric(vertical: 14),
           children: [
-            _RailButton(
+            _RailItem(
               tooltip: 'Home',
               selected: selectedServerId == null,
               onTap: () => context.go('/home'),
-              child: const Icon(Icons.forum),
+              child: const BrandMark(size: 46),
             ),
-            const Padding(padding: EdgeInsets.symmetric(horizontal: 20, vertical: 4), child: Divider()),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 8),
+              child: Container(
+                height: 2,
+                decoration: BoxDecoration(color: p.line, borderRadius: BorderRadius.circular(1)),
+              ),
+            ),
             ...switch (servers) {
               AsyncData(:final value) => [
                 for (final server in value)
-                  _RailButton(
+                  _RailItem(
                     key: Key('rail-server-${server.id}'),
                     tooltip: server.name,
                     selected: server.id == selectedServerId,
                     onTap: () => context.go('/servers/${server.id}'),
-                    child: Text(server.initials, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    child: IdentityTile(seed: server.id, label: server.initials, size: 46),
                   ),
               ],
               AsyncError() => [
-                _RailButton(
+                _RailItem(
                   tooltip: "Couldn't load servers. Tap to retry.",
                   selected: false,
                   onTap: () => ref.invalidate(serversProvider),
-                  child: Icon(Icons.refresh, color: scheme.error),
+                  child: _OutlineTile(icon: Icons.refresh, color: p.danger),
                 ),
               ],
-              _ => const [
+              _ => [
                 Padding(
-                  padding: EdgeInsets.all(24),
-                  child: SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 2)),
+                  padding: const EdgeInsets.all(26),
+                  child: CircularProgressIndicator(strokeWidth: 2, color: p.muted),
                 ),
               ],
             },
-            _RailButton(
+            _RailItem(
               tooltip: 'Add a server',
               selected: false,
               onTap: () async {
                 final server = await showAddServerDialog(context);
                 if (server != null && context.mounted) context.go('/servers/${server.id}');
               },
-              child: Icon(Icons.add, color: scheme.primary),
+              child: _OutlineTile(icon: Icons.add_rounded, color: p.ember),
             ),
           ],
         ),
@@ -75,15 +84,10 @@ class ServerRail extends ConsumerWidget {
   }
 }
 
-/// A round icon that turns into a rounded square with a pill marker when selected.
-class _RailButton extends StatelessWidget {
-  const _RailButton({
-    super.key,
-    required this.tooltip,
-    required this.selected,
-    required this.onTap,
-    required this.child,
-  });
+/// A rail entry: an ember pill on the left edge marks the open server, and the
+/// tile gets a ring. Hovering lifts the tile slightly.
+class _RailItem extends StatefulWidget {
+  const _RailItem({super.key, required this.tooltip, required this.selected, required this.onTap, required this.child});
 
   final String tooltip;
   final bool selected;
@@ -91,48 +95,77 @@ class _RailButton extends StatelessWidget {
   final Widget child;
 
   @override
+  State<_RailItem> createState() => _RailItemState();
+}
+
+class _RailItemState extends State<_RailItem> {
+  bool _hover = false;
+
+  @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final p = Palette.of(context);
+    final active = widget.selected || _hover;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
         children: [
           AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutBack,
             width: 4,
-            height: selected ? 40 : 0,
+            height: widget.selected ? 36 : (_hover ? 16 : 0),
             decoration: BoxDecoration(
-              color: scheme.onSurface,
+              gradient: p.brandGradient,
               borderRadius: const BorderRadius.horizontal(right: Radius.circular(4)),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 9),
           Tooltip(
-            message: tooltip,
+            message: widget.tooltip,
             preferBelow: false,
-            child: Material(
-              color: selected ? scheme.primary : scheme.surface,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(selected ? 16 : 24)),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: onTap,
-                child: SizedBox.square(
-                  dimension: 48,
-                  child: Center(
-                    child: IconTheme.merge(
-                      data: IconThemeData(color: selected ? scheme.onPrimary : null),
-                      child: DefaultTextStyle.merge(
-                        style: TextStyle(color: selected ? scheme.onPrimary : scheme.onSurface),
-                        child: child,
-                      ),
-                    ),
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              onEnter: (_) => setState(() => _hover = true),
+              onExit: (_) => setState(() => _hover = false),
+              child: GestureDetector(
+                onTap: widget.onTap,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  padding: const EdgeInsets.all(3),
+                  transform: Matrix4.translationValues(0, active && !widget.selected ? -1.5 : 0, 0),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(19),
+                    border: Border.all(color: widget.selected ? p.ember : Colors.transparent, width: 2),
                   ),
+                  child: widget.child,
                 ),
               ),
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _OutlineTile extends StatelessWidget {
+  const _OutlineTile({required this.icon, required this.color});
+
+  final IconData icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Container(
+      width: 46,
+      height: 46,
+      decoration: BoxDecoration(
+        color: p.panel,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: p.line, width: 1.4),
+      ),
+      child: Icon(icon, color: color),
     );
   }
 }

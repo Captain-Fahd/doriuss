@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../channels/channel_view.dart';
+import '../core/brand.dart';
+import '../core/theme.dart';
 import '../home/home_screen.dart';
 import '../servers/servers_notifier.dart';
 import 'channel_sidebar.dart';
@@ -28,11 +30,13 @@ class AppShell extends ConsumerWidget {
     final sidebar = serverId == null ? const HomeSidebar() : ChannelSidebar(serverId: serverId, channelId: channelId);
     final main = serverId == null ? const HomePane() : ServerPane(serverId: serverId, channelId: channelId);
     final navigation = Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ServerRail(selectedServerId: serverId),
-        sidebar,
+        Padding(padding: const EdgeInsets.fromLTRB(0, kGutter, kGutter, kGutter), child: sidebar),
       ],
     );
+    final p = Palette.of(context);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -41,21 +45,36 @@ class AppShell extends ConsumerWidget {
           return Scaffold(
             appBar: AppBar(title: Text(title)),
             drawer: Drawer(
-              width: ServerRail.width + ChannelSidebar.width,
+              width: ServerRail.width + ChannelSidebar.width + kGutter,
               shape: const RoundedRectangleBorder(),
               child: SafeArea(child: navigation),
             ),
-            body: main,
+            body: Padding(
+              padding: const EdgeInsets.fromLTRB(kGutter, 0, kGutter, kGutter),
+              child: Panel(color: p.stage, child: main),
+            ),
           );
         }
+        // Rail on the bare canvas; sidebar, stage and members float as panels.
         return Scaffold(
           body: SafeArea(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 navigation,
-                Expanded(child: main),
-                if (serverId != null && constraints.maxWidth >= _membersWidth) MemberList(serverId: serverId),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: kGutter),
+                    child: Panel(color: p.stage, child: main),
+                  ),
+                ),
+                if (serverId != null && constraints.maxWidth >= _membersWidth)
+                  Padding(
+                    padding: const EdgeInsets.all(kGutter),
+                    child: MemberList(serverId: serverId),
+                  )
+                else
+                  const SizedBox(width: kGutter),
               ],
             ),
           ),

@@ -85,7 +85,8 @@ client/                               Flutter app, Windows target first
   lib/main.dart                       ProviderContainer (retry off) → checkStoredAuth → DoriussApp
   lib/router.dart                     routerProvider: go_router routes and the authRedirect guard
   lib/core/                           ApiClient, typed exceptions, TokenStorage, API_BASE_URL,
-                                      providers.dart (tokenStorage/apiClient), describeError()
+                                      providers.dart (tokenStorage/apiClient), describeError(),
+                                      theme.dart (Palette, buildTheme), brand.dart (shared visuals)
   lib/auth/                           models, AuthRepository, AuthNotifier + authProvider (sealed AuthState),
                                       login/register screens, validators
   lib/servers/                        models, ServerRepository, serversProvider (+ serverProvider,
@@ -181,6 +182,7 @@ Resolved since the last snapshot: `display_name` nullable in the database (V3), 
 - Hand-written `fromJson`/`toJson` on regular classes, following `ping.dart`; no code generation yet.
 - Feature repositories take an `ApiClient` and throw typed exceptions.
 - Tests use `testContainer(FakeBackend, TokenStorage)`; new endpoints need a handler in `test/fake_backend.dart`.
+- **Look and feel** lives in `lib/core/theme.dart` (`Palette` light/dark, `buildTheme`, `identityGradient`) and `lib/core/brand.dart` (`BrandMark`, `Wordmark`, `IdentityTile`, `Panel`, `Eyebrow`). Take colours from `Palette.of(context)`, not hard-coded values. Servers and users get a stable gradient from their id. Fonts are bundled in `assets/fonts` (Space Grotesk for headings, Manrope for body, JetBrains Mono for `#`, codes and captions; SIL OFL).
 
 ## Running it
 

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../channels/channel_models.dart';
 import '../channels/channels_notifier.dart';
 import '../core/error_text.dart';
+import '../core/theme.dart';
 import '../servers/server_models.dart';
 import '../servers/servers_notifier.dart';
 
@@ -178,8 +179,8 @@ class _CreateChannelDialogState extends ConsumerState<_CreateChannelDialog> {
       fieldsBuilder: (submit) => [
         SegmentedButton<ChannelType>(
           segments: const [
-            ButtonSegment(value: ChannelType.text, label: Text('Text'), icon: Icon(Icons.tag)),
-            ButtonSegment(value: ChannelType.voice, label: Text('Voice'), icon: Icon(Icons.volume_up)),
+            ButtonSegment(value: ChannelType.text, label: Text('Text'), icon: Icon(Icons.tag_rounded)),
+            ButtonSegment(value: ChannelType.voice, label: Text('Voice'), icon: Icon(Icons.graphic_eq_rounded)),
           ],
           selected: {_type},
           onSelectionChanged: (s) => setState(() => _type = s.first),
@@ -190,7 +191,7 @@ class _CreateChannelDialogState extends ConsumerState<_CreateChannelDialog> {
           autofocus: true,
           decoration: InputDecoration(
             labelText: 'Channel name',
-            prefixIcon: Icon(_type == ChannelType.text ? Icons.tag : Icons.volume_up),
+            prefixIcon: Icon(_type == ChannelType.text ? Icons.tag_rounded : Icons.graphic_eq_rounded),
           ),
           maxLength: 100,
           onFieldSubmitted: (_) => submit(),
@@ -308,26 +309,39 @@ class _InviteDialogState extends ConsumerState<_InviteDialog> {
           spacing: 12,
           children: [
             const Text('Share this invite code. Anyone with it can join.'),
-            Row(
-              children: [
-                Expanded(
-                  child: SelectableText(
-                    server.inviteCode,
-                    key: const Key('invite-code'),
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontFamily: 'monospace'),
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 10, 6, 10),
+              decoration: BoxDecoration(
+                color: Palette.of(context).raised,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: Palette.of(context).line),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: SelectableText(
+                      server.inviteCode,
+                      key: const Key('invite-code'),
+                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                        fontFamily: kMonoFont,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 2,
+                        color: Palette.of(context).ember,
+                      ),
+                    ),
                   ),
-                ),
-                IconButton(
-                  tooltip: 'Copy',
-                  icon: const Icon(Icons.copy),
-                  onPressed: () async {
-                    await Clipboard.setData(ClipboardData(text: server.inviteCode));
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Invite code copied')));
-                    }
-                  },
-                ),
-              ],
+                  IconButton(
+                    tooltip: 'Copy',
+                    icon: const Icon(Icons.copy),
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: server.inviteCode));
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Invite code copied')));
+                      }
+                    },
+                  ),
+                ],
+              ),
             ),
             if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
           ],
