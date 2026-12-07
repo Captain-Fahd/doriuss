@@ -1,23 +1,21 @@
-import 'package:client/auth/auth_repository.dart';
-import 'package:client/auth/auth_view_model.dart';
-import 'package:client/core/api_client.dart';
+import 'package:client/auth/auth_notifier.dart';
 import 'package:client/core/token_storage.dart';
 import 'package:client/main.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_backend.dart';
+import 'test_app.dart';
 
 void main() {
   late FakeBackend backend;
   late InMemoryTokenStorage storage;
 
   Future<void> pumpApp(WidgetTester tester) async {
-    final api = ApiClient(tokenStorage: storage, httpClient: backend.client, baseUrl: 'http://test');
-    final vm = AuthViewModel(AuthRepository(apiClient: api, tokenStorage: storage),
-        unauthorized: api.unauthorized);
-    await tester.pumpWidget(DoriussApp(apiClient: api, authViewModel: vm));
-    await vm.checkStoredAuth();
+    final container = testContainer(backend, storage);
+    await tester.pumpWidget(UncontrolledProviderScope(container: container, child: const DoriussApp()));
+    await container.read(authProvider.notifier).checkStoredAuth();
     await tester.pumpAndSettle();
   }
 

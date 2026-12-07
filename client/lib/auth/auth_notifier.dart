@@ -1,10 +1,25 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/api_exceptions.dart';
+import '../core/providers.dart';
 import 'auth_models.dart';
 import 'auth_repository.dart';
+
+final authRepositoryProvider = Provider<AuthRepository>((ref) => AuthRepository(
+      apiClient: ref.watch(apiClientProvider),
+      tokenStorage: ref.watch(tokenStorageProvider),
+    ));
+
+/// The signed-in state of the app. main() calls [AuthNotifier.checkStoredAuth] once at startup.
+final authProvider = NotifierProvider<AuthNotifier, AuthState>(AuthNotifier.new);
+
+/// The signed-in user, or null. Watch this rather than [authProvider] when only
+/// the user matters, so widgets don't rebuild on loading/error transitions.
+final currentUserProvider = Provider<User?>((ref) {
+  return switch (ref.watch(authProvider)) { Authenticated(:final user) => user, _ => null };
+});
 
 /// The four auth states from PHASE_1_TASKS F4.
 sealed class AuthState {
@@ -36,28 +51,35 @@ class AuthError extends AuthState {
   final Map<String, String> fieldErrors;
 }
 
-class AuthViewModel extends ChangeNotifier {
-  AuthViewModel(this._repository, {Stream<void>? unauthorized}) {
+class AuthNotifier extends Notifier<AuthState> {
+  late AuthRepository _repository;
+
+  @override
+  AuthState build() {
+    _repository = ref.watch(authRepositoryProvider);
     // ApiClient signals when the server rejects our token mid-session.
-    _unauthorizedSub = unauthorized?.listen((_) {
-      if (_state is Authenticated) _setState(const Unauthenticated());
+    final sub = ref.watch(apiClientProvider).unauthorized.listen((_) {
+      if (state is Authenticated) state = const Unauthenticated();
     });
+    ref.onDispose(sub.cancel);
+    return const AuthLoading();
   }
 
-  final AuthRepository _repository;
-  StreamSubscription<void>? _unauthorizedSub;
-
-  AuthState _state = const AuthLoading();
-  AuthState get state => _state;
-
-  bool get isLoading => _state is AuthLoading;
-  User? get user => switch (_state) { Authenticated(:final user) => user, _ => null };
+  bool get isLoading => state is AuthLoading;
+  User? get user => switch (state) { Authenticated(:final user) => user, _ => null };
 
   /// Call once at startup. A stored token is checked against the server, so an
   /// expired token sends the user to login instead of a broken home screen.
   Future<void> checkStoredAuth() async {
     _setState(const AuthLoading());
-    final token = await _repository.getStoredToken();
+    String? token;
+    try {
+      token = await _repository.getStoredToken();
+    } on Exception {
+      // e.g. no keyring available on Linux. Signing in again beats an endless spinner.
+      _setState(const Unauthenticated());
+      return;
+    }
     if (token == null) {
       _setState(const Unauthenticated());
       return;
@@ -114,7 +136,7 @@ class AuthViewModel extends ChangeNotifier {
 
   /// Drop a stale error, e.g. when switching between login and register.
   void clearError() {
-    if (_state is AuthError) _setState(const Unauthenticated());
+    if (state is AuthError) _setState(const Unauthenticated());
   }
 
   static AuthError _errorFrom(AppException e) {
@@ -131,14 +153,5 @@ class AuthViewModel extends ChangeNotifier {
         _ => field[0].toUpperCase() + field.substring(1),
       };
 
-  void _setState(AuthState next) {
-    _state = next;
-    notifyListeners();
-  }
-
-  @override
-  void dispose() {
-    _unauthorizedSub?.cancel();
-    super.dispose();
-  }
+  void _setState(AuthState next) => state = next;
 }

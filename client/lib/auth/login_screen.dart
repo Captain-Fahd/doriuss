@@ -1,19 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:provider/provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'auth_form_widgets.dart';
 import 'auth_validators.dart';
-import 'auth_view_model.dart';
+import 'auth_notifier.dart';
 
-class LoginScreen extends StatefulWidget {
+class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
 
   @override
-  State<LoginScreen> createState() => _LoginScreenState();
+  ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends State<LoginScreen> {
+class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _email = TextEditingController();
   final _password = TextEditingController();
@@ -28,14 +28,14 @@ class _LoginScreenState extends State<LoginScreen> {
   void _submit() {
     if (!_formKey.currentState!.validate()) return;
     // read, not watch: we're in a callback, not build().
-    context.read<AuthViewModel>().login(_email.text, _password.text);
+    ref.read(authProvider.notifier).login(_email.text, _password.text);
   }
 
   @override
   Widget build(BuildContext context) {
     // watch: rebuild when auth state changes (spinner, errors).
-    final auth = context.watch<AuthViewModel>();
-    final state = auth.state;
+    final state = ref.watch(authProvider);
+    final isLoading = state is AuthLoading;
 
     return AuthFormShell(
       title: 'Welcome back',
@@ -65,13 +65,13 @@ class _LoginScreenState extends State<LoginScreen> {
               validator: (v) => validateRequired(v, 'Password'),
             ),
             const SizedBox(height: 24),
-            SubmitButton(label: 'Log in', loading: auth.isLoading, onPressed: _submit),
+            SubmitButton(label: 'Log in', loading: isLoading, onPressed: _submit),
             const SizedBox(height: 8),
             TextButton(
-              onPressed: auth.isLoading
+              onPressed: isLoading
                   ? null
                   : () {
-                      context.read<AuthViewModel>().clearError();
+                      ref.read(authProvider.notifier).clearError();
                       context.go('/register');
                     },
               child: const Text("Don't have an account? Register"),

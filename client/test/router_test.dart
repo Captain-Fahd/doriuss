@@ -1,5 +1,5 @@
 import 'package:client/auth/auth_models.dart';
-import 'package:client/auth/auth_view_model.dart';
+import 'package:client/auth/auth_notifier.dart';
 import 'package:client/router.dart';
 import 'package:flutter_test/flutter_test.dart';
 

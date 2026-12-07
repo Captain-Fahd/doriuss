@@ -35,11 +35,25 @@ class ApiClient {
   /// Fires when the server rejects our stored token (expired, user deleted...).
   Stream<void> get unauthorized => _unauthorized.stream;
 
-  Future<Map<String, dynamic>> get(String path) => _send('GET', path);
+  Future<Map<String, dynamic>> get(String path) async => _asMap(await _send('GET', path));
 
-  Future<Map<String, dynamic>> post(String path, Object? body) => _send('POST', path, body: body);
+  /// For endpoints that return a JSON array, e.g. `GET /api/v1/servers`.
+  Future<List<Map<String, dynamic>>> getList(String path) async {
+    final json = await _send('GET', path);
+    return json is List ? json.whereType<Map<String, dynamic>>().toList() : const [];
+  }
 
-  Future<Map<String, dynamic>> _send(String method, String path, {Object? body}) async {
+  Future<Map<String, dynamic>> post(String path, [Object? body]) async =>
+      _asMap(await _send('POST', path, body: body));
+
+  Future<Map<String, dynamic>> patch(String path, Object? body) async =>
+      _asMap(await _send('PATCH', path, body: body));
+
+  /// Most deletes answer 204 with no body.
+  Future<void> delete(String path) async => _send('DELETE', path);
+
+  /// Returns the decoded body: a Map, a List, or null when empty/not JSON.
+  Future<Object?> _send(String method, String path, {Object? body}) async {
     final token = await _tokens.read();
     final request = http.Request(method, _baseUri.resolve(path))
       ..headers['Accept'] = 'application/json';
@@ -61,7 +75,7 @@ class ApiClient {
     final json = _decode(response.body);
     if (response.statusCode >= 200 && response.statusCode < 300) return json;
 
-    final fieldErrors = _fieldErrors(json);
+    final fieldErrors = _fieldErrors(_asMap(json));
     if (response.statusCode == 401) {
       if (token != null) {
         await _tokens.delete();
@@ -79,15 +93,16 @@ class ApiClient {
     );
   }
 
-  static Map<String, dynamic> _decode(String body) {
-    if (body.isEmpty) return const {};
+  static Object? _decode(String body) {
+    if (body.isEmpty) return null;
     try {
-      final decoded = jsonDecode(body);
-      return decoded is Map<String, dynamic> ? decoded : const {};
+      return jsonDecode(body);
     } on FormatException {
-      return const {};
+      return null;
     }
   }
+
+  static Map<String, dynamic> _asMap(Object? json) => json is Map<String, dynamic> ? json : const {};
 
   static Map<String, String> _fieldErrors(Map<String, dynamic> json) {
     final errors = json['errors'];

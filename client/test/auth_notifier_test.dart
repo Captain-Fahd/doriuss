@@ -1,28 +1,48 @@
-import 'package:client/auth/auth_repository.dart';
-import 'package:client/auth/auth_view_model.dart';
+import 'package:client/auth/auth_notifier.dart';
 import 'package:client/core/api_client.dart';
+import 'package:client/core/providers.dart';
 import 'package:client/core/token_storage.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_backend.dart';
+import 'test_app.dart';
+
+/// Storage whose reads fail, like a Linux session with no keyring.
+class _BrokenStorage extends InMemoryTokenStorage {
+  @override
+  Future<String?> read() async => throw Exception('no secret service');
+}
 
 void main() {
   late FakeBackend backend;
   late InMemoryTokenStorage storage;
+  late ProviderContainer container;
   late ApiClient api;
-  late AuthViewModel vm;
+  late AuthNotifier vm;
+
+  AuthState state() => container.read(authProvider);
 
   setUp(() {
     backend = FakeBackend()..addUser('john', 'john@example.com', 'Password123');
     storage = InMemoryTokenStorage();
-    api = ApiClient(tokenStorage: storage, httpClient: backend.client, baseUrl: 'http://test');
-    vm = AuthViewModel(AuthRepository(apiClient: api, tokenStorage: storage), unauthorized: api.unauthorized);
+    container = testContainer(backend, storage);
+    api = container.read(apiClientProvider);
+    vm = container.read(authProvider.notifier);
   });
 
   test('starts loading, then unauthenticated with no stored token', () async {
-    expect(vm.state, isA<AuthLoading>());
+    expect(state(), isA<AuthLoading>());
     await vm.checkStoredAuth();
-    expect(vm.state, isA<Unauthenticated>());
+    expect(state(), isA<Unauthenticated>());
+  });
+
+  test('unreadable token storage ends signed out instead of loading forever', () async {
+    final broken = testContainer(backend, _BrokenStorage());
+
+    await broken.read(authProvider.notifier).checkStoredAuth();
+
+    expect(broken.read(authProvider), isA<Unauthenticated>());
   });
 
   test('valid stored token restores the session', () async {
@@ -31,7 +51,7 @@ void main() {
 
     await vm.checkStoredAuth();
 
-    expect(vm.user?.username, 'john');
+    expect(container.read(currentUserProvider)?.username, 'john');
   });
 
   test('rejected stored token is cleared', () async {
@@ -39,7 +59,7 @@ void main() {
 
     await vm.checkStoredAuth();
 
-    expect(vm.state, isA<Unauthenticated>());
+    expect(state(), isA<Unauthenticated>());
     expect(await storage.read(), isNull);
   });
 
@@ -49,41 +69,42 @@ void main() {
 
     await vm.checkStoredAuth();
 
-    expect(vm.state, isA<AuthError>());
+    expect(state(), isA<AuthError>());
     expect(await storage.read(), 'saved');
   });
 
   test('login success stores the token and authenticates', () async {
+    await vm.checkStoredAuth(); // start signed out, as the login screen does
     final states = <Type>[];
-    vm.addListener(() => states.add(vm.state.runtimeType));
+    container.listen(authProvider, (_, next) => states.add(next.runtimeType));
 
     await vm.login('JOHN@example.com', 'Password123');
 
     expect(states, [AuthLoading, Authenticated]);
-    expect(vm.user?.email, 'john@example.com');
+    expect(container.read(currentUserProvider)?.email, 'john@example.com');
     expect(await storage.read(), isNotNull);
   });
 
   test('wrong password gives a readable error', () async {
     await vm.login('john@example.com', 'wrong');
 
-    final state = vm.state as AuthError;
-    expect(state.message, 'Invalid email or password.');
+    final error = state() as AuthError;
+    expect(error.message, 'Invalid email or password.');
   });
 
   test('register logs straight in', () async {
     await vm.register(username: 'Jane', email: 'jane@example.com', password: 'Password123');
 
-    expect(vm.user?.username, 'jane');
-    expect(vm.user?.displayName, 'Jane');
+    expect(container.read(currentUserProvider)?.username, 'jane');
+    expect(container.read(currentUserProvider)?.displayName, 'Jane');
   });
 
   test('register with a taken email maps the 409 to a field message', () async {
     await vm.register(username: 'other', email: 'john@example.com', password: 'Password123');
 
-    final state = vm.state as AuthError;
-    expect(state.message, 'Email is already registered.');
-    expect(state.fieldErrors, {'email': 'is already registered'});
+    final error = state() as AuthError;
+    expect(error.message, 'Email is already registered.');
+    expect(error.fieldErrors, {'email': 'is already registered'});
   });
 
   test('a 401 mid-session signs the user out', () async {
@@ -93,14 +114,14 @@ void main() {
     await expectLater(api.get('/api/v1/ping'), throwsA(anything));
     await Future<void>.delayed(Duration.zero);
 
-    expect(vm.state, isA<Unauthenticated>());
+    expect(state(), isA<Unauthenticated>());
   });
 
   test('logout clears the token', () async {
     await vm.login('john@example.com', 'Password123');
     await vm.logout();
 
-    expect(vm.state, isA<Unauthenticated>());
+    expect(state(), isA<Unauthenticated>());
     expect(await storage.read(), isNull);
   });
 }
