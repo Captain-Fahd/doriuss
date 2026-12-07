@@ -2,7 +2,7 @@
 
 Orientation for anyone (human or AI) picking up this repo: what it is, where it stands, and what doesn't match the plan.
 
-*Snapshot: 2026-12-05, on branch `feat/phase1-auth`. Update "Current state" and "Known issues" as work lands.*
+*Snapshot: 2026-12-07, on branch `feat/phase2-servers`. Update "Current state" and "Known issues" as work lands.*
 
 **Where to look for what**
 
@@ -50,13 +50,14 @@ Planned principles (`IMPLEMENTATION_PLAN.md` §4):
 | Data | PostgreSQL 17 (Compose), Spring Data JPA, Flyway dependencies | Redis |
 | Auth | Spring Security 7, BCrypt, JJWT 0.13.0 (HS256, 7-day tokens), JWT filter | Refresh tokens (Phase 6) |
 | Other backend | Validation starter, Lombok, devtools; Testcontainers for tests | WebSocket + STOMP, LiveKit server SDK |
-| Client | Flutter, Dart `^3.12.2`, `http`, `flutter_secure_storage`, `go_router`, `provider` | Riverpod, `stomp_dart_client`, `livekit_client` |
+| Client | Flutter, Dart `^3.12.2`, `http`, `flutter_secure_storage`, `go_router`, `flutter_riverpod` 3.5 | `stomp_dart_client`, `livekit_client` |
 | Deploy | `backend/Dockerfile`, `docker-compose.yml` (app + db) | Redis service, Caddy, VPS |
 
 **Decisions that override the older docs**
 
 - **Spring Boot is 4.1.0**, not the 3.x stated in the README and plan. That means Spring Security 7 and Hibernate 7, so tutorials written for older versions may not apply. `WebSecurityConfigurerAdapter` is gone.
-- **Client state is `ChangeNotifier` + `provider` for Phase 1**, with Riverpod introduced in Phase 2. The plan's Phase 1 says Riverpod; `PHASE_1_TASKS.md` supersedes it.
+- **Client state is Riverpod 3 (`flutter_riverpod`, no code generation) since Phase 2.** Phase 1 used `ChangeNotifier` + `provider`; that was migrated and `provider` removed. Automatic retry of failed providers is turned off in `main.dart`, because the UI shows its own Retry.
+- **Phase 2 is implemented by Claude at the owner's request**, unlike Phase 1's guide-only approach. There is no `PHASE_2_TASKS.md`; this file records the decisions.
 - **Refresh tokens are deferred to Phase 6.** Phase 1 uses a single 7-day HS256 access token.
 
 ## Repository layout
@@ -68,25 +69,63 @@ backend/                              Spring Boot app (io.github.cptfahd.backend
     auth/                             User, UserRepository, AuthController (/register, /login),
                                       AuthService, JwtService, JwtAuthenticationFilter, AuthUser, dto/
     users/UserController.java         GET /api/v1/users/me
-    common/                           GlobalExceptionHandler + ErrorResponse ({ "errors": {...} })
+    servers/                          Server, Membership (MemberRole), ServerAccess (membership checks),
+                                      ServerService, ServerController, InviteController, ServerCreatedEvent, dto/
+    channels/                         Channel (ChannelType), ChannelService (+ default channels on
+                                      ServerCreatedEvent), ChannelController, dto/
+    common/                           GlobalExceptionHandler, ErrorResponse ({ "errors": {...} }),
+                                      ApiException (404/403/409 in that shape)
     config/SecurityConfig.java        filter chain, CORS, AuthenticationManager, BCrypt
     web/PingController.java           GET /api/v1/ping (authenticated)
   src/main/resources/application.properties
-  src/main/resources/db/migration/    V1 users, V2 display_name
+  src/main/resources/db/migration/    V1 users, V2 display_name, V3 display_name NOT NULL,
+                                      V4 servers + memberships + channels
   Dockerfile
 client/                               Flutter app, Windows target first
-  lib/main.dart                       Wiring: storage → ApiClient → AuthRepository → providers + router
-  lib/router.dart                     go_router routes and the authRedirect guard
-  lib/core/                           ApiClient, typed exceptions, TokenStorage, API_BASE_URL
-  lib/auth/                           models, AuthRepository, AuthViewModel (sealed AuthState),
+  lib/main.dart                       ProviderContainer (retry off) → checkStoredAuth → DoriussApp
+  lib/router.dart                     routerProvider: go_router routes and the authRedirect guard
+  lib/core/                           ApiClient, typed exceptions, TokenStorage, API_BASE_URL,
+                                      providers.dart (tokenStorage/apiClient), describeError()
+  lib/auth/                           models, AuthRepository, AuthNotifier + authProvider (sealed AuthState),
                                       login/register screens, validators
-  lib/home/                           Home screen + authenticated ping
+  lib/servers/                        models, ServerRepository, serversProvider (+ serverProvider,
+                                      membersProvider, canManageServerProvider)
+  lib/channels/                       models, ChannelRepository, channelsProvider (family), ServerPane/ChannelView
+  lib/shell/                          AppShell layout, ServerRail, ChannelSidebar, MemberList, dialogs
+  lib/home/                           HomePane + pingProvider
   lib/ping.dart                       Ping model, the hand-written fromJson pattern to follow
-  test/                               unit + widget tests against an in-memory FakeBackend
+  test/                               unit + widget tests against an in-memory FakeBackend;
+                                      test_app.dart builds a ProviderContainer wired to it
 docker-compose.yml                    app (:8000) + db (:5432)
 ```
 
 ## Current state
+
+### Phase 2 (in progress on `feat/phase2-servers`)
+
+The backend and client for servers, channels and membership are written and tested: 43 backend tests and 40 client tests. The app has been launched on Linux against the live Compose backend. It has not been run on Windows or merged yet.
+
+**API** (all need a token; non-members get **404**, so server ids can't be probed; members get **403** on owner/admin actions)
+
+| Method & path | Does |
+|---|---|
+| `GET /api/v1/servers` | Servers I belong to, in join order |
+| `POST /api/v1/servers` `{name}` | Create (201). Caller becomes OWNER; `#general` (text) and `General` (voice) are added |
+| `GET`/`PATCH`/`DELETE /api/v1/servers/{id}` | Get / rename (owner, admin) / delete (owner only; channels and memberships cascade) |
+| `GET /api/v1/servers/{id}/members` | Members with role; no emails |
+| `DELETE /api/v1/servers/{id}/members/me` | Leave (204). The owner gets 409 |
+| `POST /api/v1/servers/{id}/invite` | New invite code; the old one stops working (owner, admin) |
+| `POST /api/v1/invites/{code}` | Join by invite. Idempotent; unknown code is 404 `{"invite": "not found"}` |
+| `GET`/`POST /api/v1/servers/{id}/channels` `{name, type}` | List in position order / create at the end (owner, admin) |
+| `PATCH`/`DELETE /api/v1/channels/{id}` `{name}` | Rename / delete (owner, admin) |
+
+Text channel names are slugged by the server (`"Off Topic"` → `off-topic`); voice names are kept as typed. Invite codes are 8 random characters with look-alikes (0/O, 1/l/I) left out.
+
+**Client:** a Discord-style shell (`/home`, `/servers/:id`, `/servers/:id/channels/:channelId`). The server rail and channel sidebar are always visible, and the member list shows when the window is at least 1100 px wide. Below 700 px the rail and sidebar move into a drawer. Dialogs cover create/join server, create/rename/delete channel, rename/delete/leave server, and invite (copy, reset). Channel panes are placeholders until messaging (Phase 3) and voice (Phase 4).
+
+**Next step:** run it on Windows, then merge Phases 1 and 2. After that comes Phase 3 (real-time text).
+
+### Phase 1
 
 **Phase 1 is code-complete: backend B1–B11 and client F1–F8.** The backend passes the integration checkpoint. All four checkpoint calls were run against the real Compose build on 2026-12-05. The suite has 26 tests and runs against Postgres in Testcontainers, so Docker must be running.
 
@@ -107,15 +146,18 @@ docker-compose.yml                    app (:8000) + db (:5432)
 
 The client has 25 tests (`flutter test`). Its data layer was also run once against the live Compose backend. **Not yet run on Windows.**
 
-**Next step:** run the app on Windows against the real backend, then start Phase 2. Validation rules are mirrored in `client/lib/auth/auth_validators.dart` and `RegisterRequest.java`; change both together.
+Validation rules are mirrored in `client/lib/auth/auth_validators.dart` and `RegisterRequest.java`; change both together.
 
 ## Known issues
 
-1. **`display_name` is nullable in the database** (V2) but `nullable = false` on the entity. Registration always sets it; a V3 migration with `SET NOT NULL` would make them agree.
-2. **Port 8000 may be in use locally** by other dev tools. Compose binds `8000:8000`.
-3. **Minor:** the Dockerfile's stage comments are swapped; some `pom.xml` entries pin versions the parent already manages; `.idea/` files are tracked.
+1. **ADMIN can't be assigned yet.** The role exists and the backend honours it, but there's no endpoint to grant it. The client's `canManageServerProvider` therefore checks `ownerId`; switch it to the member's role when roles land.
+2. **Channels can't be reordered.** `position` is set on create only; there is no move endpoint.
+3. **Lists aren't live.** Another user's new channel or join shows up on the next fetch (opening the server again). Phase 3's WebSocket fixes this.
+4. **Port 8000 may be in use locally** by other dev tools. Compose binds `8000:8000`; a compose override can map another host port.
+5. **Linux desktop builds need `libsecret`** (for `flutter_secure_storage`); see "Running it".
+6. **Minor:** the Dockerfile's stage comments are swapped; some `pom.xml` entries pin versions the parent already manages; `.idea/` files are tracked.
 
-Resolved since the last snapshot: missing migrations, the `Message` UUID/IDENTITY mapping (entity removed until Phase 3), the Compose database name, hard-coded credentials (now in `.env`), package-by-layer for auth, `BackendApplicationTests` needing a manual database, and the client's narrow ping error handling.
+Resolved since the last snapshot: `display_name` nullable in the database (V3), and the app hanging on the loading screen at startup (the binding wasn't initialised before the token read). Earlier: missing migrations, the `Message` UUID/IDENTITY mapping (entity removed until Phase 3), the Compose database name, hard-coded credentials (now in `.env`), package-by-layer for auth, `BackendApplicationTests` needing a manual database, and the client's narrow ping error handling.
 
 ## Conventions
 
@@ -125,14 +167,20 @@ Resolved since the last snapshot: missing migrations, the `Message` UUID/IDENTIT
 - Primary keys are UUIDs; tables have `created_at` and `updated_at` as `TIMESTAMPTZ`.
 - The password field is always `passwordHash`, and it never appears in a response.
 - **Flyway owns the schema** (`V{n}__{description}.sql` in `src/main/resources/db/migration/`). Hibernate only validates it.
-- Errors use one JSON shape from a `@RestControllerAdvice`, e.g. `{ "errors": { "email": "must not be blank" } }`.
+- Errors use one JSON shape from a `@RestControllerAdvice`, e.g. `{ "errors": { "email": "must not be blank" } }`. Throw `ApiException.notFound/forbidden/conflict` for 404/403/409.
+- Resources a caller may not see return 404, not 403 (`ServerAccess.requireMember`). 403 is for members who lack the role.
+- Cross-feature side effects go through events (e.g. `ServerCreatedEvent` → default channels), so features don't import each other's services.
+- Services are `@Transactional` and build DTOs inside the transaction; `open-in-view` is off.
+- API tests extend `support/ApiIntegrationTest` (one shared Postgres container, `tokenFor(username)`, `call(...)`).
 - Login failures return 401 for both unknown email and wrong password, to prevent account enumeration.
 - Secrets come from environment variables.
 
 **Client**
-- MVVM: Model → `ChangeNotifier` ViewModel → View via `ListenableBuilder`.
+- Riverpod: each feature exposes a `Provider` for its repository and a `Notifier`/`AsyncNotifier` for its state. Widgets are `ConsumerWidget`s and never call a repository directly.
+- Notifier mutations update state in place and rethrow `AppException`s. The calling dialog shows `describeError(e)` inline.
 - Hand-written `fromJson`/`toJson` on regular classes, following `ping.dart`; no code generation yet.
-- Feature repositories take an `ApiClient` and throw typed exceptions, and ViewModels turn those into readable messages (from F3 and F7 onward).
+- Feature repositories take an `ApiClient` and throw typed exceptions.
+- Tests use `testContainer(FakeBackend, TokenStorage)`; new endpoints need a handler in `test/fake_backend.dart`.
 
 ## Running it
 
@@ -146,6 +194,10 @@ cd backend && ./mvnw spring-boot:run   # needs SPRING_DATASOURCE_* and JWT_SECRE
 
 cd backend && ./mvnw test        # needs Docker (Testcontainers)
 cd client && flutter run -d windows   # add --dart-define=API_BASE_URL=http://host:port to change the backend
+
+# Linux (NixOS): flutter isn't on PATH, and the build needs libsecret
+cd client && nix shell nixpkgs#flutter nixpkgs#libsecret nixpkgs#libsecret.dev nixpkgs#pkg-config --command bash -c \
+  'export PKG_CONFIG_PATH="$(nix eval --raw nixpkgs#libsecret.dev)/lib/pkgconfig:$PKG_CONFIG_PATH"; flutter run -d linux'
 cd client && flutter test
 ```
 
@@ -163,8 +215,8 @@ The backend listens on `:8000`, and Postgres on `:5432`.
 | Phase | Focus | Status |
 |---|---|---|
 | 0 | Foundations: ping endpoint + Flutter screen | Done |
-| 1 | Auth & accounts | **In progress** |
-| 2 | Servers, channels, membership; Riverpod | |
+| 1 | Auth & accounts | Done (not yet run on Windows) |
+| 2 | Servers, channels, membership; Riverpod | **In progress**: code-complete, not yet run on Windows |
 | 3 | Real-time text (WebSocket/STOMP, Redis presence) | |
 | 4 | Voice (LiveKit Cloud) | |
 | 5 | Screen share & video | |
