@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../core/error_text.dart';
 import '../core/theme.dart';
@@ -19,14 +20,14 @@ class ServerPane extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final servers = ref.watch(serversProvider);
-    if (!servers.hasValue) return const Center(child: CircularProgressIndicator());
+    if (!servers.hasValue) return const _Loading();
 
     if (ref.watch(serverProvider(serverId)) == null) {
       return _Notice(
-        icon: Icons.travel_explore_rounded,
+        icon: LucideIcons.searchX,
         title: "This server isn't available",
-        message: "It may have been deleted, or you're not a member.",
-        action: TextButton(onPressed: () => context.go('/home'), child: const Text('Back to home')),
+        message: "It may have been deleted, or you're not a member",
+        action: OutlinedButton(onPressed: () => context.go('/home'), child: const Text('Back to home')),
       );
     }
 
@@ -34,18 +35,18 @@ class ServerPane extends ConsumerWidget {
       AsyncData(:final value) => switch (effectiveChannel(value, channelId)) {
         final Channel channel => ChannelView(channel: channel),
         null => const _Notice(
-          icon: Icons.tag_rounded,
+          icon: LucideIcons.hash,
           title: 'No channels yet',
-          message: 'The owner can add one with + in the sidebar.',
+          message: 'The owner can add one with + in the sidebar',
         ),
       },
-      AsyncError(:final error) => _Notice(icon: Icons.error_outline, title: describeError(error)),
-      _ => const Center(child: CircularProgressIndicator()),
+      AsyncError(:final error) => _Notice(icon: LucideIcons.circleAlert, title: describeError(error)),
+      _ => const _Loading(),
     };
   }
 }
 
-/// A channel's header and (for now) an empty-state body. Messages arrive in Phase 3, voice in Phase 4.
+/// A channel: its header, and the start of its history. Messages arrive in Phase 3, voice in Phase 4.
 class ChannelView extends ConsumerWidget {
   const ChannelView({super.key, required this.channel});
 
@@ -56,105 +57,89 @@ class ChannelView extends ConsumerWidget {
     final p = Palette.of(context);
     final theme = Theme.of(context);
     final isText = channel.type == ChannelType.text;
-    final server = ref.watch(serverProvider(channel.serverId));
-    final accent = isText ? p.ember : p.tide;
+    final serverName = ref.watch(serverProvider(channel.serverId))?.name ?? '';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SizedBox(
-          height: 60,
+          height: 56,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 22),
+            padding: const EdgeInsets.symmetric(horizontal: 24),
             child: Row(
-              spacing: 10,
               children: [
-                if (isText)
-                  Text(
-                    '#',
-                    style: TextStyle(fontFamily: kMonoFont, fontWeight: FontWeight.w600, fontSize: 22, color: accent),
-                  )
-                else
-                  Icon(Icons.graphic_eq_rounded, color: accent),
-                Text(
-                  channel.name,
-                  key: const Key('channel-title'),
-                  style: theme.textTheme.titleLarge?.copyWith(fontSize: 19),
-                ),
-                if (server != null)
-                  Flexible(
-                    child: Text(
-                      '·  ${isText ? 'text' : 'voice'} in ${server.name}',
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: p.muted, fontSize: 13),
-                    ),
+                Icon(channelIcon(channel.type), size: 18, color: p.muted),
+                const SizedBox(width: 8),
+                Text(channel.name, key: const Key('channel-title'), style: theme.textTheme.titleMedium),
+                const SizedBox(width: 12),
+                Container(width: 1, height: 16, color: p.hairline),
+                const SizedBox(width: 12),
+                Flexible(
+                  child: Text(
+                    isText ? 'Text channel' : 'Voice channel',
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall,
                   ),
+                ),
               ],
             ),
           ),
         ),
         const Divider(),
+        // History reads bottom-up, so the start of a channel sits at the bottom, like an empty page.
         Expanded(
-          child: isText
-              ? _Notice(
-                  hero: _ChannelHero(seed: channel.id, glyph: '#', accent: accent),
-                  title: 'Welcome to #${channel.name}!',
-                  message: "This is the start of the channel. Sending messages isn't available yet.",
-                )
-              : _Notice(
-                  hero: _ChannelHero(seed: channel.id, icon: Icons.graphic_eq_rounded, accent: accent),
-                  title: channel.name,
-                  message: "Voice chat isn't available yet.",
+          child: Align(
+            alignment: Alignment.bottomLeft,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(32, 32, 32, 40),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        color: p.raised,
+                        borderRadius: BorderRadius.circular(kRadiusCard),
+                        border: Border.all(color: p.hairline),
+                      ),
+                      child: Icon(channelIcon(channel.type), size: 24, color: p.secondary),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(isText ? '#${channel.name}' : channel.name, style: theme.textTheme.headlineMedium),
+                    const SizedBox(height: 8),
+                    Text(
+                      isText
+                          ? "This is the start of #${channel.name} in $serverName. Sending messages isn't available yet."
+                          : "A voice channel in $serverName. Voice chat isn't available yet.",
+                      style: theme.textTheme.bodyLarge?.copyWith(color: p.secondary),
+                    ),
+                  ],
                 ),
+              ),
+            ),
+          ),
         ),
       ],
     );
   }
 }
 
-/// The big badge above an empty channel: a soft glow in the channel's accent.
-class _ChannelHero extends StatelessWidget {
-  const _ChannelHero({required this.seed, required this.accent, this.glyph, this.icon});
-
-  final String seed;
-  final Color accent;
-  final String? glyph;
-  final IconData? icon;
+class _Loading extends StatelessWidget {
+  const _Loading();
 
   @override
-  Widget build(BuildContext context) {
-    final p = Palette.of(context);
-    return Container(
-      width: 88,
-      height: 88,
-      decoration: BoxDecoration(
-        color: p.raised,
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: accent.withValues(alpha: 0.45), width: 1.5),
-        boxShadow: [BoxShadow(color: accent.withValues(alpha: 0.28), blurRadius: 40, spreadRadius: 2)],
-      ),
-      alignment: Alignment.center,
-      child: glyph != null
-          ? Text(
-              glyph!,
-              style: TextStyle(
-                fontFamily: kMonoFont,
-                fontWeight: FontWeight.w600,
-                fontSize: 44,
-                color: accent,
-                height: 1,
-              ),
-            )
-          : Icon(icon, size: 42, color: accent),
-    );
-  }
+  Widget build(BuildContext context) =>
+      const Center(child: SizedBox.square(dimension: 16, child: CircularProgressIndicator()));
 }
 
 class _Notice extends StatelessWidget {
-  const _Notice({this.icon, this.hero, required this.title, this.message, this.action});
+  const _Notice({required this.icon, required this.title, this.message, this.action});
 
-  final IconData? icon;
-  final Widget? hero;
+  final IconData icon;
   final String title;
   final String? message;
   final Widget? action;
@@ -165,23 +150,20 @@ class _Notice extends StatelessWidget {
     final p = Palette.of(context);
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(28),
+        padding: const EdgeInsets.all(32),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
+          constraints: const BoxConstraints(maxWidth: 400),
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            spacing: 10,
             children: [
-              hero ?? Icon(icon, size: 48, color: p.muted),
-              const SizedBox(height: 8),
-              Text(title, style: theme.textTheme.headlineMedium, textAlign: TextAlign.center),
-              if (message != null)
-                Text(
-                  message!,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: p.muted, height: 1.5),
-                ),
-              ?action,
+              Icon(icon, size: 24, color: p.muted),
+              const SizedBox(height: 16),
+              Text(title, style: theme.textTheme.titleLarge, textAlign: TextAlign.center),
+              if (message != null) ...[
+                const SizedBox(height: 8),
+                Text(message!, textAlign: TextAlign.center, style: theme.textTheme.bodySmall),
+              ],
+              if (action != null) ...[const SizedBox(height: 24), action!],
             ],
           ),
         ),

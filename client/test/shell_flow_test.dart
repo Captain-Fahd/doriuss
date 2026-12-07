@@ -1,4 +1,5 @@
 import 'package:client/auth/auth_notifier.dart';
+import 'package:client/core/brand.dart';
 import 'package:client/core/token_storage.dart';
 import 'package:client/main.dart';
 import 'package:flutter/material.dart';
@@ -7,6 +8,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_backend.dart';
 import 'test_app.dart';
+
+/// The number shown next to "Members" in the member list.
+String? memberCount(WidgetTester tester) => tester.widget<Text>(find.byKey(const Key('member-count'))).data;
 
 void main() {
   late FakeBackend backend;
@@ -41,14 +45,14 @@ void main() {
 
   testWidgets('create a server, land in #general, add a channel', (tester) async {
     await pumpSignedIn(tester, 'alice@example.com');
-    expect(find.text('Hello, alice'), findsOneWidget);
+    expect(find.text('alice · @alice'), findsOneWidget);
 
     await addServer(tester, join: false, text: 'Study Group');
 
     expect(find.byKey(const Key('server-name')), findsOneWidget);
     expect(find.text('Study Group'), findsOneWidget);
-    expect(find.text('Welcome to #general!'), findsOneWidget);
-    expect(find.text('MEMBERS — 1'), findsOneWidget); // wide window shows the member list
+    expect(find.text('#general'), findsOneWidget);
+    expect(memberCount(tester), '1'); // wide window shows the member list
 
     await tester.tap(find.byTooltip('Create channel').first);
     await tester.pumpAndSettle();
@@ -56,7 +60,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Create'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Welcome to #off-topic!'), findsOneWidget);
+    expect(find.text('#off-topic'), findsOneWidget);
     expect(find.text('off-topic'), findsNWidgets(2)); // sidebar + header
   });
 
@@ -66,11 +70,11 @@ void main() {
 
     await tester.tap(find.text('General')); // the voice channel
     await tester.pumpAndSettle();
-    expect(find.text("Voice chat isn't available yet."), findsOneWidget);
+    expect(find.textContaining("Voice chat isn't available yet"), findsOneWidget);
 
     await tester.tap(find.byTooltip('Home'));
     await tester.pumpAndSettle();
-    expect(find.text('Hello, alice'), findsOneWidget);
+    expect(find.text('alice · @alice'), findsOneWidget);
   });
 
   testWidgets('a member joins by invite and sees no manage controls', (tester) async {
@@ -85,8 +89,8 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Join'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Welcome to #general!'), findsOneWidget);
-    expect(find.text('MEMBERS — 2'), findsOneWidget);
+    expect(find.text('#general'), findsOneWidget);
+    expect(memberCount(tester), '2');
     expect(find.byTooltip('Create channel'), findsNothing);
     expect(find.byTooltip('Channel options'), findsNothing);
 
@@ -98,7 +102,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Leave server'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Hello, bob'), findsOneWidget);
+    expect(find.text('bob · @bob'), findsOneWidget);
     expect(find.byTooltip('Club'), findsNothing);
   });
 
@@ -112,7 +116,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final code = backend.servers.values.single['inviteCode'] as String;
-    expect(find.text(code), findsOneWidget);
+    expect(tester.widget<Keycaps>(find.byKey(const Key('invite-code'))).code, code);
   });
 
   testWidgets('narrow windows put the server rail and channels in a drawer', (tester) async {
@@ -123,9 +127,9 @@ void main() {
     await tester.pumpAndSettle();
     await addServer(tester, join: false, text: 'Club');
 
-    expect(find.text('Welcome to #general!'), findsOneWidget);
+    expect(find.text('#general'), findsOneWidget);
     expect(find.widgetWithText(AppBar, 'Club'), findsOneWidget);
-    expect(find.textContaining('MEMBERS'), findsNothing);
+    expect(find.byKey(const Key('member-count')), findsNothing);
   });
 
   testWidgets('an unknown server id shows a way back home', (tester) async {
@@ -137,7 +141,7 @@ void main() {
     expect(find.text("This server isn't available"), findsOneWidget);
     await tester.tap(find.text('Back to home'));
     await tester.pumpAndSettle();
-    expect(find.text('Hello, alice'), findsOneWidget);
+    expect(find.text('alice · @alice'), findsOneWidget);
   });
 }
 

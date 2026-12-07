@@ -182,7 +182,7 @@ Resolved since the last snapshot: `display_name` nullable in the database (V3), 
 - Hand-written `fromJson`/`toJson` on regular classes, following `ping.dart`; no code generation yet.
 - Feature repositories take an `ApiClient` and throw typed exceptions.
 - Tests use `testContainer(FakeBackend, TokenStorage)`; new endpoints need a handler in `test/fake_backend.dart`.
-- **Look and feel** lives in `lib/core/theme.dart` (`Palette` light/dark, `buildTheme`, `identityGradient`) and `lib/core/brand.dart` (`BrandMark`, `Wordmark`, `IdentityTile`, `Panel`, `Eyebrow`). Take colours from `Palette.of(context)`, not hard-coded values. Servers and users get a stable gradient from their id. Fonts are bundled in `assets/fonts` (Space Grotesk for headings, Manrope for body, JetBrains Mono for `#`, codes and captions; SIL OFL).
+- **Look and feel** ("a radio room at night") lives in `lib/core/theme.dart` (`Palette` light/dark with warm near-grey surfaces deep/page/card/raised, three text roles, one ember accent; `identityColor`; `kEase`/`kFast` motion; radius constants) and `lib/core/brand.dart` (`Wordmark`, `BrandMark`, `Avatar`, `Keycaps`, `InviteCard`, `SectionLabel`, `StatusDot`). Take colours from `Palette.of(context)`, never hard-coded values. The accent is only for primary buttons, focus and the invite card's postmark. Servers and users get a flat muted colour from their id. Invite codes are always shown as `Keycaps`; the paper `InviteCard` is the one rich object. Icons are Lucide (`lucide_icons_flutter`), 16–18px in the text's colour. Fonts are bundled in `assets/fonts` (Instrument Sans 400/500/600 for the interface, JetBrains Mono for codes and meta; SIL OFL). Copy is sentence case, no exclamation marks, no greetings.
 
 ## Running it
 

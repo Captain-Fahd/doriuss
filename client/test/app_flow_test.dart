@@ -26,7 +26,7 @@ void main() {
 
   testWidgets('signed out -> login -> home -> logout', (tester) async {
     await pumpApp(tester);
-    expect(find.text('Welcome back'), findsOneWidget);
+    expect(find.text('Log in to doriuss'), findsOneWidget);
 
     // Empty submit shows client-side validation, no request sent.
     await tester.tap(find.text('Log in'));
@@ -39,12 +39,12 @@ void main() {
     await tester.tap(find.text('Log in'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Hello, john'), findsOneWidget);
-    expect(find.textContaining('pong'), findsOneWidget);
+    expect(find.text('john · @john'), findsOneWidget);
+    expect(find.text('Server reachable'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Log out'));
     await tester.pumpAndSettle();
-    expect(find.text('Welcome back'), findsOneWidget);
+    expect(find.text('Log in to doriuss'), findsOneWidget);
     expect(await storage.read(), isNull);
   });
 
@@ -65,8 +65,8 @@ void main() {
 
     await pumpApp(tester);
 
-    expect(find.text('Welcome back'), findsNothing);
-    expect(find.text('Hello, john'), findsOneWidget);
+    expect(find.text('Log in to doriuss'), findsNothing);
+    expect(find.text('john · @john'), findsOneWidget);
   });
 
   testWidgets('register: mismatch, then taken email, then success', (tester) async {
@@ -92,6 +92,6 @@ void main() {
     expect(find.text('Email is already registered.'), findsOneWidget);
 
     await fill('jane@example.com', 'Password123');
-    expect(find.text('Hello, jane_doe'), findsOneWidget);
+    expect(find.text('jane_doe · @jane_doe'), findsOneWidget);
   });
 }

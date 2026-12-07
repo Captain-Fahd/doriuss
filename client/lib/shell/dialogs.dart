@@ -1,17 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../channels/channel_models.dart';
 import '../channels/channels_notifier.dart';
+import '../core/brand.dart';
 import '../core/error_text.dart';
 import '../core/theme.dart';
 import '../servers/server_models.dart';
 import '../servers/servers_notifier.dart';
 
-/// Shared shape of the dialogs below: a form whose submit runs an async action,
-/// shows a spinner while it runs, keeps the dialog open with the error on
-/// failure, and pops with the action's result on success.
+/// Shared shape of the form dialogs below: a submit that runs an async action,
+/// a spinner while it runs, the error inline on failure, and a pop with the
+/// action's result on success.
 class _ActionDialog<T> extends StatefulWidget {
   const _ActionDialog({
     required this.title,
@@ -55,8 +57,12 @@ class _ActionDialogState<T> extends State<_ActionDialog<T>> {
 
   @override
   Widget build(BuildContext context) {
+    final p = Palette.of(context);
     return AlertDialog(
       title: Text(widget.title),
+      titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+      contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
+      actionsPadding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
       content: SizedBox(
         width: 360,
         child: Form(
@@ -64,10 +70,10 @@ class _ActionDialogState<T> extends State<_ActionDialog<T>> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 12,
+            spacing: 16,
             children: [
               ...widget.fieldsBuilder(_submit),
-              if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              if (_error != null) Text(_error!, style: TextStyle(fontSize: 13, color: p.negative)),
             ],
           ),
         ),
@@ -77,7 +83,7 @@ class _ActionDialogState<T> extends State<_ActionDialog<T>> {
         FilledButton(
           onPressed: _busy ? null : _submit,
           child: _busy
-              ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+              ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator())
               : Text(widget.submitLabel),
         ),
       ],
@@ -87,13 +93,18 @@ class _ActionDialogState<T> extends State<_ActionDialog<T>> {
 
 String? _required(String? value, String label) => (value == null || value.trim().isEmpty) ? '$label is required' : null;
 
-/// Create a server or join one by invite code. Returns the server, or null if cancelled.
-Future<Server?> showAddServerDialog(BuildContext context) {
-  return showDialog<Server>(context: context, builder: (_) => const _AddServerDialog());
+/// Create a server, or join one by invite code. Returns the server, or null if cancelled.
+Future<Server?> showAddServerDialog(BuildContext context, {bool join = false}) {
+  return showDialog<Server>(
+    context: context,
+    builder: (_) => _AddServerDialog(join: join),
+  );
 }
 
 class _AddServerDialog extends ConsumerStatefulWidget {
-  const _AddServerDialog();
+  const _AddServerDialog({required this.join});
+
+  final bool join;
 
   @override
   ConsumerState<_AddServerDialog> createState() => _AddServerDialogState();
@@ -101,7 +112,7 @@ class _AddServerDialog extends ConsumerStatefulWidget {
 
 class _AddServerDialogState extends ConsumerState<_AddServerDialog> {
   final _text = TextEditingController();
-  bool _join = false;
+  late bool _join = widget.join;
 
   @override
   void dispose() {
@@ -118,9 +129,10 @@ class _AddServerDialogState extends ConsumerState<_AddServerDialog> {
       action: () => _join ? servers.join(_text.text) : servers.create(_text.text),
       fieldsBuilder: (submit) => [
         SegmentedButton<bool>(
+          showSelectedIcon: false,
           segments: const [
-            ButtonSegment(value: false, label: Text('Create'), icon: Icon(Icons.add)),
-            ButtonSegment(value: true, label: Text('Join'), icon: Icon(Icons.login)),
+            ButtonSegment(value: false, label: Text('Create')),
+            ButtonSegment(value: true, label: Text('Join')),
           ],
           selected: {_join},
           onSelectionChanged: (s) => setState(() => _join = s.first),
@@ -129,9 +141,10 @@ class _AddServerDialogState extends ConsumerState<_AddServerDialog> {
           key: const Key('add-server-field'),
           controller: _text,
           autofocus: true,
+          style: _join ? const TextStyle(fontFamily: kMono, fontSize: 14) : null,
           decoration: InputDecoration(
             labelText: _join ? 'Invite code' : 'Server name',
-            helperText: _join ? 'Ask a member of the server for its code.' : null,
+            helperText: _join ? 'Ask a member of the server for its code' : null,
           ),
           maxLength: _join ? null : 100,
           onFieldSubmitted: (_) => submit(),
@@ -178,9 +191,10 @@ class _CreateChannelDialogState extends ConsumerState<_CreateChannelDialog> {
       action: () => ref.read(channelsProvider(widget.serverId).notifier).create(_name.text, _type),
       fieldsBuilder: (submit) => [
         SegmentedButton<ChannelType>(
+          showSelectedIcon: false,
           segments: const [
-            ButtonSegment(value: ChannelType.text, label: Text('Text'), icon: Icon(Icons.tag_rounded)),
-            ButtonSegment(value: ChannelType.voice, label: Text('Voice'), icon: Icon(Icons.graphic_eq_rounded)),
+            ButtonSegment(value: ChannelType.text, label: Text('Text'), icon: Icon(LucideIcons.hash)),
+            ButtonSegment(value: ChannelType.voice, label: Text('Voice'), icon: Icon(LucideIcons.audioLines)),
           ],
           selected: {_type},
           onSelectionChanged: (s) => setState(() => _type = s.first),
@@ -189,10 +203,7 @@ class _CreateChannelDialogState extends ConsumerState<_CreateChannelDialog> {
           key: const Key('channel-name-field'),
           controller: _name,
           autofocus: true,
-          decoration: InputDecoration(
-            labelText: 'Channel name',
-            prefixIcon: Icon(_type == ChannelType.text ? Icons.tag_rounded : Icons.graphic_eq_rounded),
-          ),
+          decoration: const InputDecoration(labelText: 'Channel name'),
           maxLength: 100,
           onFieldSubmitted: (_) => submit(),
           validator: (v) => _required(v, 'Channel name'),
@@ -241,15 +252,22 @@ Future<bool> confirm(
   required String message,
   required String action,
 }) async {
+  final p = Palette.of(context);
   final ok = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
       title: Text(title),
-      content: Text(message),
+      titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+      contentPadding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
+      actionsPadding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+      content: SizedBox(width: 360, child: Text(message)),
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
         FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
+          style: ButtonStyle(
+            backgroundColor: WidgetStatePropertyAll(p.negative),
+            foregroundColor: const WidgetStatePropertyAll(Colors.white),
+          ),
           onPressed: () => Navigator.of(context).pop(true),
           child: Text(action),
         ),
@@ -259,7 +277,7 @@ Future<bool> confirm(
   return ok ?? false;
 }
 
-/// Shows the invite code with a copy button; managers can also reset it.
+/// The server's invite as a paper card, with copy (and reset, for managers).
 Future<void> showInviteDialog(BuildContext context, String serverId) {
   return showDialog<void>(
     context: context,
@@ -278,12 +296,14 @@ class _InviteDialog extends ConsumerStatefulWidget {
 
 class _InviteDialogState extends ConsumerState<_InviteDialog> {
   bool _busy = false;
+  bool _copied = false;
   String? _error;
 
   Future<void> _reset() async {
     setState(() {
       _busy = true;
       _error = null;
+      _copied = false;
     });
     try {
       await ref.read(serversProvider.notifier).resetInvite(widget.serverId);
@@ -293,64 +313,69 @@ class _InviteDialogState extends ConsumerState<_InviteDialog> {
     if (mounted) setState(() => _busy = false);
   }
 
+  Future<void> _copy(String code) async {
+    await Clipboard.setData(ClipboardData(text: code));
+    if (mounted) setState(() => _copied = true);
+  }
+
   @override
   Widget build(BuildContext context) {
     final server = ref.watch(serverProvider(widget.serverId));
     final canManage = ref.watch(canManageServerProvider(widget.serverId));
     if (server == null) return const SizedBox.shrink();
+    final p = Palette.of(context);
 
-    return AlertDialog(
-      title: Text('Invite people to ${server.name}'),
-      content: SizedBox(
-        width: 360,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 12,
-          children: [
-            const Text('Share this invite code. Anyone with it can join.'),
-            Container(
-              padding: const EdgeInsets.fromLTRB(16, 10, 6, 10),
-              decoration: BoxDecoration(
-                color: Palette.of(context).raised,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: Palette.of(context).line),
+    return Dialog(
+      child: SizedBox(
+        width: 424,
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Invite people', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 8),
+              Text('Anyone with this code can join ${server.name}', style: Theme.of(context).textTheme.bodySmall),
+              const SizedBox(height: 24),
+              Center(
+                child: InviteCard(
+                  serverId: server.id,
+                  serverName: server.name,
+                  code: server.inviteCode,
+                  detail: 'Text and voice channels',
+                  codeKey: const Key('invite-code'),
+                ),
               ),
-              child: Row(
+              if (_error != null) ...[
+                const SizedBox(height: 16),
+                Text(_error!, style: TextStyle(fontSize: 13, color: p.negative)),
+              ],
+              const SizedBox(height: 24),
+              OverflowBar(
+                alignment: MainAxisAlignment.end,
+                spacing: 8,
+                overflowSpacing: 8,
+                overflowAlignment: OverflowBarAlignment.end,
                 children: [
-                  Expanded(
-                    child: SelectableText(
-                      server.inviteCode,
-                      key: const Key('invite-code'),
-                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                        fontFamily: kMonoFont,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 2,
-                        color: Palette.of(context).ember,
-                      ),
+                  if (canManage)
+                    TextButton.icon(
+                      onPressed: _busy ? null : _reset,
+                      icon: const Icon(LucideIcons.rotateCcw, size: 16),
+                      label: const Text('Reset code'),
                     ),
+                  OutlinedButton.icon(
+                    onPressed: () => _copy(server.inviteCode),
+                    icon: Icon(_copied ? LucideIcons.check : LucideIcons.copy, size: 16),
+                    label: Text(_copied ? 'Copied' : 'Copy code'),
                   ),
-                  IconButton(
-                    tooltip: 'Copy',
-                    icon: const Icon(Icons.copy),
-                    onPressed: () async {
-                      await Clipboard.setData(ClipboardData(text: server.inviteCode));
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Invite code copied')));
-                      }
-                    },
-                  ),
+                  FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Done')),
                 ],
               ),
-            ),
-            if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-          ],
+            ],
+          ),
         ),
       ),
-      actions: [
-        if (canManage) TextButton(onPressed: _busy ? null : _reset, child: const Text('Reset code')),
-        FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Done')),
-      ],
     );
   }
 }

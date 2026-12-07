@@ -38,7 +38,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final isLoading = state is AuthLoading;
 
     return AuthFormShell(
-      title: 'Welcome back',
+      title: 'Log in to doriuss',
       child: Form(
         key: _formKey,
         child: Column(
