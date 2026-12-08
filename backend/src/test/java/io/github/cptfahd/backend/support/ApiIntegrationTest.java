@@ -1,5 +1,6 @@
 package io.github.cptfahd.backend.support;
 
+import org.springframework.context.annotation.Import;
 import com.jayway.jsonpath.JsonPath;
 import io.github.cptfahd.backend.auth.JwtService;
 import io.github.cptfahd.backend.auth.User;
@@ -27,6 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Base for API tests of the servers/channels features. One Postgres container is shared by every
  * subclass (started once, stopped with the JVM), so they also share one cached Spring context.
  */
+@Import(RedisContainerConfig.class)
 @SpringBootTest
 @ActiveProfiles("test")
 @AutoConfigureMockMvc

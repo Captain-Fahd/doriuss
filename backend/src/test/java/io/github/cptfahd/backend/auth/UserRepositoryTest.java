@@ -1,5 +1,7 @@
 package io.github.cptfahd.backend.auth;
 
+import org.springframework.context.annotation.Import;
+import io.github.cptfahd.backend.support.RedisContainerConfig;
 import jakarta.transaction.Transactional;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Testcontainers
 @ActiveProfiles("test")
+@Import(RedisContainerConfig.class)
 @SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:testdb")
 @Transactional
 public class UserRepositoryTest {

@@ -47,6 +47,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll() // CORS preflight
                         .requestMatchers("/api/v1/auth/**").permitAll()
                         .requestMatchers("/error").permitAll()
+                        // WebSocket handshake; the STOMP CONNECT frame carries the token (StompAuthInterceptor)
+                        .requestMatchers("/ws").permitAll()
                         .anyRequest().authenticated()
                 )
                 // Missing/invalid credentials -> clean 401 (default would be 403)
