@@ -3,6 +3,7 @@ package io.github.cptfahd.backend.config;
 import io.github.cptfahd.backend.auth.JwtAuthenticationFilter;
 import io.github.cptfahd.backend.auth.JwtService;
 import io.github.cptfahd.backend.auth.UserRepository;
+import io.github.cptfahd.backend.voice.LiveKitWebhookController;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -49,6 +50,8 @@ public class SecurityConfig {
                         .requestMatchers("/error").permitAll()
                         // WebSocket handshake; the STOMP CONNECT frame carries the token (StompAuthInterceptor)
                         .requestMatchers("/ws").permitAll()
+                        // LiveKit's webhooks carry LiveKit's signature, checked in the controller, not a user token
+                        .requestMatchers(HttpMethod.POST, LiveKitWebhookController.PATH).permitAll()
                         .anyRequest().authenticated()
                 )
                 // Missing/invalid credentials -> clean 401 (default would be 403)

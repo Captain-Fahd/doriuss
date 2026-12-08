@@ -1,0 +1,16 @@
+# Local LiveKit for development, started by docker-compose.yml. The API key and secret come from
+# LIVEKIT_KEYS (built from .env), never from this file. LiveKit Cloud replaces all of this in Phase 4's
+# production setup; self-hosting for real is Phase 7.
+port: 7880
+rtc:
+  tcp_port: 7881
+  # One UDP port instead of a range, so Docker only has to publish one.
+  udp_port: 7882
+  use_external_ip: false
+webhook:
+  # Signs webhooks with this key's secret; it must match LIVEKIT_API_KEY.
+  api_key: devkey
+  urls:
+    - http://app:8000/api/v1/livekit/webhook
+logging:
+  level: info

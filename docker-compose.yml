@@ -9,6 +9,10 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env (>= 32 bytes)}
       REDIS_HOST: redis
+      # Clients connect to LiveKit directly, so this is the address as seen from the client's machine.
+      LIVEKIT_URL: ${LIVEKIT_URL:-ws://localhost:7880}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
     depends_on:
       db:
         condition: service_healthy
@@ -41,6 +45,19 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+
+  # Media server for voice. Not needed when LIVEKIT_URL points at LiveKit Cloud.
+  livekit:
+    image: livekit/livekit-server:v1.13.11
+    command: ["--config", "/etc/livekit.yaml", "--node-ip", "127.0.0.1"]
+    environment:
+      LIVEKIT_KEYS: "devkey: ${LIVEKIT_API_SECRET:-}"
+    volumes:
+      - ./livekit/livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "7880:7880"     # signalling (WebSocket) and the HTTP API
+      - "7881:7881"     # media over TCP, the fallback
+      - "7882:7882/udp" # media over UDP
 
 volumes:
   postgres_data:

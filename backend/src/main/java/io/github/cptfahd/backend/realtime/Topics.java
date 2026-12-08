@@ -9,7 +9,8 @@ import java.util.regex.Pattern;
  * The STOMP destinations clients subscribe to. Every event on them is JSON: {@code {"type": ..., "data": ...}}.
  * <ul>
  *   <li>{@code /topic/channels/{id}}: message.created, message.updated, message.deleted, typing</li>
- *   <li>{@code /topic/servers/{id}}: presence, channels.changed, members.changed, server.updated, server.deleted</li>
+ *   <li>{@code /topic/servers/{id}}: presence, channels.changed, members.changed, server.updated, server.deleted,
+ *       voice.changed</li>
  * </ul>
  */
 public final class Topics {
