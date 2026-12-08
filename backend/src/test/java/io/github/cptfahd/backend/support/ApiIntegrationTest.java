@@ -5,6 +5,7 @@ import io.github.cptfahd.backend.auth.JwtService;
 import io.github.cptfahd.backend.auth.User;
 import io.github.cptfahd.backend.auth.UserRepository;
 import io.github.cptfahd.backend.channels.ChannelRepository;
+import io.github.cptfahd.backend.messages.MessageRepository;
 import io.github.cptfahd.backend.servers.MembershipRepository;
 import io.github.cptfahd.backend.servers.ServerRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -49,10 +50,13 @@ public abstract class ApiIntegrationTest {
     @Autowired
     protected ChannelRepository channelRepository;
     @Autowired
+    protected MessageRepository messageRepository;
+    @Autowired
     protected JwtService jwtService;
 
     @BeforeEach
     void cleanDatabase() {
+        messageRepository.deleteAll();
         channelRepository.deleteAll();
         membershipRepository.deleteAll();
         serverRepository.deleteAll();
@@ -82,6 +86,26 @@ public abstract class ApiIntegrationTest {
         return call("POST", token, "/api/v1/servers", "{\"name\": \"%s\"}".formatted(name))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
+    }
+
+    /** The id of the server's default #general text channel. */
+    protected String generalChannelId(String token, String serverId) throws Exception {
+        String channels = call("GET", token, "/api/v1/servers/" + serverId + "/channels", null)
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        return first(channels, "$[?(@.type == 'TEXT' && @.name == 'general')].id");
+    }
+
+    /** Joins the server by its current invite code. */
+    protected void join(String token, String serverJson) throws Exception {
+        call("POST", token, "/api/v1/invites/" + read(serverJson, "$.inviteCode"), null)
+                .andExpect(status().isOk());
+    }
+
+    /** The first match of a filter path, which JsonPath always returns as a list. */
+    protected static String first(String json, String path) {
+        java.util.List<Object> matches = JsonPath.read(json, path);
+        return matches.getFirst().toString();
     }
 
     protected static String read(String json, String path) {
