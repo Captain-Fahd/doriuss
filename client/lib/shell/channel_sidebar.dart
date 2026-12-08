@@ -312,7 +312,7 @@ class _ChannelTileState extends ConsumerState<_ChannelTile> {
     final p = Palette.of(context);
     final channel = widget.channel;
     final selected = widget.selected;
-    final background = selected ? p.raised : (_hover ? p.raised.withValues(alpha: 0.5) : Colors.transparent);
+    final background = selected ? p.raised : (_hover ? p.text.withValues(alpha: 0.04) : Colors.transparent);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
@@ -327,23 +327,19 @@ class _ChannelTileState extends ConsumerState<_ChannelTile> {
           child: AnimatedContainer(
             duration: kFast,
             curve: kEase,
-            height: 32,
+            height: 36,
             padding: const EdgeInsets.only(left: 8, right: 4),
-            decoration: BoxDecoration(
-              color: background,
-              borderRadius: BorderRadius.circular(kRadiusRow),
-              border: selected ? Border(top: BorderSide(color: p.text.withValues(alpha: 0.06))) : null,
-            ),
+            decoration: ShapeDecoration(color: background, shape: continuous(kRadiusRow)),
             child: Row(
               children: [
-                Icon(channelIcon(channel.type), size: 16, color: selected ? p.secondary : p.muted),
+                Icon(channelIcon(channel.type), size: 16, color: selected ? p.text : p.muted),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     channel.name,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 14,
+                      fontSize: 15,
                       fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
                       color: selected || _hover ? p.text : p.secondary,
                     ),
@@ -406,12 +402,12 @@ class _UserPanel extends ConsumerWidget {
                 Text(
                   user.displayName,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 14, height: 20 / 14, fontWeight: FontWeight.w500, color: p.text),
+                  style: TextStyle(fontSize: 15, height: 20 / 15, fontWeight: FontWeight.w500, color: p.text),
                 ),
                 Text(
                   '@${user.username}',
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontFamily: kMono, fontSize: 12, height: 16 / 12, color: p.muted),
+                  style: TextStyle(fontSize: 13, height: 16 / 13, color: p.muted),
                 ),
               ],
             ),

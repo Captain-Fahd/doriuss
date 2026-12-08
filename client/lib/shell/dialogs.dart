@@ -277,7 +277,7 @@ Future<bool> confirm(
   return ok ?? false;
 }
 
-/// The server's invite as a paper card, with copy (and reset, for managers).
+/// The server's invite as a pass, with copy (and reset, for managers).
 Future<void> showInviteDialog(BuildContext context, String serverId) {
   return showDialog<void>(
     context: context,
@@ -335,11 +335,11 @@ class _InviteDialogState extends ConsumerState<_InviteDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('Invite people', style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: 8),
+              const SizedBox(height: 4),
               Text('Anyone with this code can join ${server.name}', style: Theme.of(context).textTheme.bodySmall),
               const SizedBox(height: 24),
               Center(
-                child: InviteCard(
+                child: InvitePass(
                   serverId: server.id,
                   serverName: server.name,
                   code: server.inviteCode,
@@ -364,12 +364,12 @@ class _InviteDialogState extends ConsumerState<_InviteDialog> {
                       icon: const Icon(LucideIcons.rotateCcw, size: 16),
                       label: const Text('Reset code'),
                     ),
-                  OutlinedButton.icon(
+                  OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Done')),
+                  FilledButton.icon(
                     onPressed: () => _copy(server.inviteCode),
                     icon: Icon(_copied ? LucideIcons.check : LucideIcons.copy, size: 16),
                     label: Text(_copied ? 'Copied' : 'Copy code'),
                   ),
-                  FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Done')),
                 ],
               ),
             ],

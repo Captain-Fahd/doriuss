@@ -21,7 +21,7 @@ class AuthFormShell extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(title, style: Theme.of(context).textTheme.headlineMedium),
-          const SizedBox(height: 32),
+          const SizedBox(height: 24),
           child,
         ],
       ),
@@ -37,7 +37,7 @@ class AuthFormShell extends StatelessWidget {
               child: Center(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [const Wordmark(size: 18), const SizedBox(height: 40), form],
+                  children: [const Wordmark(), const SizedBox(height: 40), form],
                 ),
               ),
             );
@@ -75,7 +75,7 @@ class _Story extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Wordmark(size: 18),
+            const Wordmark(),
             const Spacer(),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 480),
@@ -86,26 +86,20 @@ class _Story extends StatelessWidget {
                     'Text and voice channels for your group, on a server one of you runs',
                     style: theme.textTheme.displaySmall,
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 12),
                   Text(
                     'Got an invite code from a friend? Create an account, then join with it.',
-                    style: theme.textTheme.bodyLarge?.copyWith(color: p.secondary, fontSize: 18, height: 28 / 18),
+                    style: theme.textTheme.bodyLarge?.copyWith(color: p.secondary, fontSize: 17, height: 24 / 17),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 48),
-            Padding(
-              padding: const EdgeInsets.only(left: 16),
-              child: Transform.rotate(
-                angle: -0.04,
-                child: const InviteCard(
-                  serverId: 'thursday-board-games',
-                  serverName: 'Thursday Board Games',
-                  code: 'k7QmR2xa',
-                  detail: 'Text and voice channels',
-                ),
-              ),
+            const SizedBox(height: 40),
+            const InvitePass(
+              serverId: 'thursday-board-games',
+              serverName: 'Thursday Board Games',
+              code: 'k7QmR2xa',
+              detail: 'Text and voice channels',
             ),
             const Spacer(),
           ],
@@ -129,11 +123,7 @@ class AuthErrorText extends StatelessWidget {
       key: const Key('auth-error'),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       margin: const EdgeInsets.only(bottom: 16),
-      decoration: BoxDecoration(
-        color: p.negative.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(kRadiusControl),
-        border: Border.all(color: p.negative.withValues(alpha: 0.24)),
-      ),
+      decoration: ShapeDecoration(color: p.negative.withValues(alpha: 0.10), shape: continuous(kRadiusControl)),
       child: Text(
         message,
         style: TextStyle(fontSize: 13, height: 20 / 13, color: p.negative),
@@ -153,6 +143,7 @@ class SubmitButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FilledButton(
+      style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
       onPressed: loading ? null : onPressed,
       child: loading ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator()) : Text(label),
     );

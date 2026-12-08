@@ -62,7 +62,7 @@ class _MemberRow extends StatelessWidget {
     final p = Palette.of(context);
     final m = member;
     return Opacity(
-      opacity: online ? 1 : 0.55,
+      opacity: online ? 1 : 0.5,
       child: SizedBox(
         height: 40,
         child: Row(
@@ -89,13 +89,13 @@ class _MemberRow extends StatelessWidget {
               child: Text(
                 m.displayName,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 14, color: p.text),
+                style: TextStyle(fontSize: 15, color: p.text),
               ),
             ),
             if (m.role != MemberRole.member)
               Text(
                 m.role == MemberRole.owner ? 'Owner' : 'Admin',
-                style: TextStyle(fontSize: 12, color: p.muted),
+                style: TextStyle(fontSize: 13, color: p.muted),
               ),
           ],
         ),

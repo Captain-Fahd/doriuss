@@ -62,22 +62,19 @@ class ChannelView extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SizedBox(
-          height: 56,
+          height: 52,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24),
             child: Row(
               children: [
                 Icon(channelIcon(channel.type), size: 18, color: p.muted),
                 const SizedBox(width: 8),
-                Text(channel.name, key: const Key('channel-title'), style: theme.textTheme.titleMedium),
-                const SizedBox(width: 12),
-                Container(width: 1, height: 16, color: p.hairline),
-                const SizedBox(width: 12),
                 Flexible(
                   child: Text(
-                    isText ? 'Text channel' : 'Voice channel',
+                    channel.name,
+                    key: const Key('channel-title'),
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall,
+                    style: theme.textTheme.titleMedium,
                   ),
                 ),
               ],
@@ -113,7 +110,7 @@ class ChannelIntro extends ConsumerWidget {
     final isText = channel.type == ChannelType.text;
     final serverName = ref.watch(serverProvider(channel.serverId))?.name ?? '';
     return Padding(
-      padding: const EdgeInsets.fromLTRB(32, 32, 32, 24),
+      padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
       child: Align(
         alignment: Alignment.centerLeft,
         child: ConstrainedBox(
@@ -123,25 +120,21 @@ class ChannelIntro extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 56,
-                height: 56,
-                decoration: BoxDecoration(
-                  color: p.raised,
-                  borderRadius: BorderRadius.circular(kRadiusCard),
-                  border: Border.all(color: p.hairline),
-                ),
-                child: Icon(channelIcon(channel.type), size: 24, color: p.secondary),
+                width: 44,
+                height: 44,
+                decoration: ShapeDecoration(color: p.fill, shape: continuous(kRadiusTile)),
+                child: Icon(channelIcon(channel.type), size: 20, color: p.secondary),
               ),
-              const SizedBox(height: 16),
-              Text(isText ? '#${channel.name}' : channel.name, style: theme.textTheme.headlineMedium),
-              const SizedBox(height: 8),
+              const SizedBox(height: 12),
+              Text(isText ? '#${channel.name}' : channel.name, style: theme.textTheme.titleLarge),
+              const SizedBox(height: 4),
               Text(
                 isText
                     ? hasMessages
                         ? 'This is the start of #${channel.name} in $serverName.'
                         : 'This is the start of #${channel.name} in $serverName. Nothing has been said yet.'
                     : "A voice channel in $serverName. Voice chat isn't available yet.",
-                style: theme.textTheme.bodyLarge?.copyWith(color: p.secondary),
+                style: theme.textTheme.bodyMedium?.copyWith(color: p.secondary),
               ),
             ],
           ),

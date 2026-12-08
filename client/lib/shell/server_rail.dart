@@ -155,11 +155,7 @@ class _PlainTile extends StatelessWidget {
     return Container(
       width: 40,
       height: 40,
-      decoration: BoxDecoration(
-        color: p.raised,
-        borderRadius: BorderRadius.circular(kRadiusTile),
-        border: Border.all(color: p.hairline),
-      ),
+      decoration: ShapeDecoration(color: p.fill, shape: continuous(40 * 0.28)),
       child: Icon(icon, size: 18, color: color),
     );
   }

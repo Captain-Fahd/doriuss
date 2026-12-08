@@ -147,17 +147,13 @@ class _DayDivider extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
+    // Centred and unruled, as in Messages.
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
-      child: Row(
-        children: [
-          Expanded(child: Divider(color: p.hairline)),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Text(formatDay(day), style: TextStyle(fontFamily: kMono, fontSize: 11, color: p.muted)),
-          ),
-          Expanded(child: Divider(color: p.hairline)),
-        ],
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 4),
+      child: Text(
+        formatDay(day),
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: p.muted, fontFeatures: kTabular),
       ),
     );
   }
@@ -275,7 +271,10 @@ class _MessageTileState extends ConsumerState<MessageTile> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Text(formatTime(message.createdAt), style: TextStyle(fontFamily: kMono, fontSize: 11, color: p.muted)),
+                Text(
+                  formatTime(message.createdAt),
+                  style: TextStyle(fontSize: 12, color: p.muted, fontFeatures: kTabular),
+                ),
               ],
             ),
           ),
@@ -303,7 +302,7 @@ class _MessageTileState extends ConsumerState<MessageTile> {
       onExit: (_) => setState(() => _hover = false),
       child: AnimatedContainer(
         duration: kFast,
-        color: _hover || _editing != null ? p.hairline.withValues(alpha: 0.04) : Colors.transparent,
+        color: _hover || _editing != null ? p.text.withValues(alpha: 0.03) : Colors.transparent,
         padding: EdgeInsets.fromLTRB(0, widget.grouped ? 2 : 12, 24, 2),
         child: Stack(
           clipBehavior: Clip.none,
@@ -315,21 +314,21 @@ class _MessageTileState extends ConsumerState<MessageTile> {
                   width: _gutter,
                   child: widget.grouped
                       ? Padding(
-                          padding: const EdgeInsets.only(top: 4, right: 12),
+                          padding: const EdgeInsets.only(top: 1, right: 12),
                           child: Text(
                             _hover ? formatTime(message.createdAt) : '',
                             textAlign: TextAlign.right,
-                            style: TextStyle(fontFamily: kMono, fontSize: 10, color: p.muted),
+                            style: TextStyle(fontSize: 11, height: 20 / 11, color: p.muted, fontFeatures: kTabular),
                           ),
                         )
                       : Padding(
-                          padding: const EdgeInsets.only(left: 20, right: 8, top: 2),
+                          padding: const EdgeInsets.only(left: 24, right: 8, top: 2),
                           child: Align(
                             alignment: Alignment.topLeft,
                             child: Avatar(
                               seed: message.author.id,
                               label: initialOf(message.author.displayName),
-                              size: 36,
+                              size: 32,
                             ),
                           ),
                         ),
@@ -370,10 +369,10 @@ class _HoverActions extends StatelessWidget {
           icon: Icon(icon, color: color),
         );
     return DecoratedBox(
-      decoration: BoxDecoration(
-        color: p.raised,
-        borderRadius: BorderRadius.circular(kRadiusControl),
-        border: Border.all(color: p.hairline),
+      decoration: ShapeDecoration(
+        color: p.card,
+        shape: continuous(kRadiusControl, BorderSide(color: p.hairline)),
+        shadows: [BoxShadow(color: p.shadow.withValues(alpha: 0.5), blurRadius: 8, offset: const Offset(0, 2))],
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -400,7 +399,7 @@ class _InlineAction extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
           child: Text(
             label,
-            style: TextStyle(fontSize: 12, color: Palette.of(context).text, decoration: TextDecoration.underline),
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Palette.of(context).accentInk),
           ),
         ),
       );
@@ -507,8 +506,10 @@ class _ComposerState extends ConsumerState<Composer> {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final hasText = _text.text.trim().isNotEmpty;
+    // A capsule like the Messages field: no ring on focus, an ember send button once there's text.
+    final capsule = OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: BorderSide.none);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+      padding: const EdgeInsets.fromLTRB(24, 4, 24, 0),
       child: Focus(
         onKeyEvent: (node, event) {
           if (event is KeyDownEvent && _isSubmit(event)) {
@@ -528,14 +529,35 @@ class _ComposerState extends ConsumerState<Composer> {
           buildCounter: _noCounter,
           textInputAction: TextInputAction.newline,
           onChanged: _onChanged,
+          style: TextStyle(fontSize: 15, height: 20 / 15, color: p.text),
           decoration: InputDecoration(
             hintText: 'Message #${widget.channel.name}',
             filled: true,
-            fillColor: p.card,
-            suffixIcon: IconButton(
-              tooltip: 'Send',
-              onPressed: hasText ? _send : null,
-              icon: Icon(LucideIcons.sendHorizontal, size: 18, color: hasText ? p.secondary : p.muted),
+            fillColor: p.fill,
+            contentPadding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+            border: capsule,
+            enabledBorder: capsule,
+            focusedBorder: capsule,
+            suffixIconConstraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+            suffixIcon: Padding(
+              padding: const EdgeInsets.all(6),
+              child: Tooltip(
+                message: 'Send',
+                child: GestureDetector(
+                  onTap: hasText ? _send : null,
+                  child: MouseRegion(
+                    cursor: hasText ? SystemMouseCursors.click : MouseCursor.defer,
+                    child: AnimatedContainer(
+                      duration: kFast,
+                      curve: kEase,
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(color: hasText ? p.accent : p.raised, shape: BoxShape.circle),
+                      child: Icon(LucideIcons.arrowUp, size: 16, color: hasText ? p.onAccent : p.muted),
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
         ),
@@ -556,7 +578,7 @@ class _TypingLine extends ConsumerWidget {
     return SizedBox(
       height: 28,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 4, 24, 4),
+        padding: const EdgeInsets.fromLTRB(40, 6, 24, 4),
         child: text == null
             ? null
             : Text(
