@@ -1,6 +1,6 @@
 # Running Doriuss on Linux
 
-This starts the backend (Spring Boot + PostgreSQL) in Docker and runs the Flutter desktop client against it. Run commands from the repo root unless a step says otherwise.
+This starts the backend (Spring Boot, PostgreSQL and Redis) in Docker and runs the Flutter desktop client against it. Run commands from the repo root unless a step says otherwise.
 
 ## 1. Prerequisites
 
@@ -68,6 +68,9 @@ The first build takes a few minutes. This starts:
 
 - the API on **http://localhost:8000**
 - PostgreSQL on **localhost:5433** (the host port; inside Compose it's 5432)
+- Redis on **localhost:6380** (presence, typing, and passing live events between backend instances)
+
+Live updates use a WebSocket at `/ws` on the same port as the API.
 
 **If port 8000 is already taken** (other dev tools often use it), pick another host port:
 
@@ -113,12 +116,15 @@ On NixOS, launch the bundle inside `nix shell nixpkgs#libsecret --command ...` s
 1. Register an account. You're signed in straight away.
 2. Choose **Create a server** on Home (or **Add a server**, the + in the left rail). It comes with `#general` and a `General` voice channel.
 3. In the server menu next to the server's name, choose **Invite people** to get a code. Another account can join with **Join with a code**.
+4. Type in `#general` and press **Enter** to send (**Shift+Enter** for a new line). Hover a message to edit or delete it.
+
+To see messages, typing and online dots arrive live, you need a second account somewhere else. Two copies of the client on the same machine share one keyring entry, so they end up signed in as the same person. Either run the second client on another computer (with `--dart-define=API_BASE_URL=http://<this machine's IP>:8000`), or act as the second user from `backend/requests.http` or `curl`. Messages sent that way appear in the open client straight away.
 
 ## Stopping and resetting
 
 ```sh
 docker compose down          # stop; data is kept
-docker compose down -v       # stop and delete the database volume
+docker compose down -v       # stop and delete the database volume (Redis keeps nothing on disk)
 ```
 
 ## Tests
@@ -138,3 +144,5 @@ cd client && flutter test
 | `flutter: command not found` on NixOS | Use the `nix shell` from step 1. |
 | Client shows a connection error on login | The backend isn't up, or `API_BASE_URL` points at the wrong port. Check with `curl` (step 3). |
 | Login works but isn't remembered after restart | No keyring service is running in your session. |
+| "Live updates paused, reconnecting" stays up | The WebSocket can't reach `/ws`: the backend is down or restarting, or `API_BASE_URL` is wrong. It retries every few seconds. |
+| Backend run with `./mvnw spring-boot:run` fails on Redis | Start it with `docker compose up -d db redis` and set `REDIS_PORT=6380`. |

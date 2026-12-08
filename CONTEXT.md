@@ -2,7 +2,7 @@
 
 Orientation for anyone (human or AI) picking up this repo: what it is, where it stands, and what doesn't match the plan.
 
-*Snapshot: 2026-12-07, on branch `feat/phase2-servers`. Update "Current state" and "Known issues" as work lands.*
+*Snapshot: 2026-12-08, on branch `feat/phase3-messaging` (branched from `feat/phase2-servers`). Update "Current state" and "Known issues" as work lands.*
 
 **Where to look for what**
 
@@ -48,11 +48,11 @@ Planned principles (`IMPLEMENTATION_PLAN.md` §4):
 | Layer | In the repo now | Planned, not yet present |
 |---|---|---|
 | Backend | Java 21, Spring Boot **4.1.0**, Maven wrapper | |
-| Data | PostgreSQL 17 (Compose), Spring Data JPA, Flyway dependencies | Redis |
+| Data | PostgreSQL 17 (Compose), Spring Data JPA, Flyway; Redis 7 (presence, typing, event relay) | |
 | Auth | Spring Security 7, BCrypt, JJWT 0.13.0 (HS256, 7-day tokens), JWT filter | Refresh tokens (Phase 6) |
-| Other backend | Validation starter, Lombok, devtools; Testcontainers for tests | WebSocket + STOMP, LiveKit server SDK |
-| Client | Flutter, Dart `^3.12.2`, `http`, `flutter_secure_storage`, `go_router`, `flutter_riverpod` 3.5 | `stomp_dart_client`, `livekit_client` |
-| Deploy | `backend/Dockerfile`, `docker-compose.yml` (app + db) | Redis service, Caddy, VPS |
+| Other backend | Validation starter, Lombok, devtools, WebSocket + STOMP (simple broker); Testcontainers (Postgres, Redis) for tests | LiveKit server SDK |
+| Client | Flutter, Dart `^3.12.2`, `http`, `flutter_secure_storage`, `go_router`, `flutter_riverpod` 3.5, `stomp_dart_client` 3 | `livekit_client` |
+| Deploy | `backend/Dockerfile`, `docker-compose.yml` (app + db + redis) | Caddy, VPS |
 
 **Decisions that override the older docs**
 
@@ -71,18 +71,24 @@ backend/                              Spring Boot app (io.github.cptfahd.backend
                                       AuthService, JwtService, JwtAuthenticationFilter, AuthUser, dto/
     users/UserController.java         GET /api/v1/users/me
     servers/                          Server, Membership (MemberRole), ServerAccess (membership checks),
-                                      ServerService, ServerController, InviteController, ServerCreatedEvent, dto/
+                                      ServerService, ServerController, InviteController, ServerCreatedEvent,
+                                      ServerChangedEvent, dto/
     channels/                         Channel (ChannelType), ChannelService (+ default channels on
                                       ServerCreatedEvent), ChannelController, dto/
+    messages/                         Message, MessageRepository (cursor paging), MessageService, MessageController,
+                                      MessageEvent, dto/
+    realtime/                         WebSocketConfig (/ws), StompAuthInterceptor, SubscribeReceipts, Topics,
+                                      RealtimeBroadcaster → Redis → RedisRelay → STOMP, MessageEventRelay,
+                                      ServerEventRelay, PresenceService/Controller, SessionEvents, TypingController
     common/                           GlobalExceptionHandler, ErrorResponse ({ "errors": {...} }),
                                       ApiException (404/403/409 in that shape)
     config/SecurityConfig.java        filter chain, CORS, AuthenticationManager, BCrypt
     web/PingController.java           GET /api/v1/ping (authenticated)
   src/main/resources/application.properties
   src/main/resources/db/migration/    V1 users, V2 display_name, V3 display_name NOT NULL,
-                                      V4 servers + memberships + channels
+                                      V4 servers + memberships + channels, V5 messages
   Dockerfile
-  requests.http                       manual requests (IntelliJ HTTP Client): checkpoint, servers, channels
+  requests.http                       manual requests (IntelliJ HTTP Client): checkpoint, servers, channels, messages
 client/                               Flutter app, Windows target first
   lib/main.dart                       ProviderContainer (retry off) → checkStoredAuth → DoriussApp
   lib/router.dart                     routerProvider: go_router routes and the authRedirect guard
@@ -94,17 +100,58 @@ client/                               Flutter app, Windows target first
   lib/servers/                        models, ServerRepository, serversProvider (+ serverProvider,
                                       membersProvider, canManageServerProvider)
   lib/channels/                       models, ChannelRepository, channelsProvider (family), ServerPane/ChannelView
+  lib/realtime/                       Realtime interface + StompRealtime, Topics, realtimeProvider,
+                                      realtimeStatusProvider, serverLiveUpdatesProvider
+  lib/messages/                       models, MessageRepository, messagesProvider (family), typingProvider,
+                                      MessagePane (list, MessageTile, Composer), time_format
+  lib/servers/presence_notifier.dart  presenceProvider (family): online member ids
   lib/shell/                          AppShell layout, ServerRail, ChannelSidebar, MemberList, dialogs
   lib/home/                           HomePane + pingProvider
   lib/ping.dart                       Ping model, the hand-written fromJson pattern to follow
-  test/                               unit + widget tests against an in-memory FakeBackend;
-                                      test_app.dart builds a ProviderContainer wired to it
-docker-compose.yml                    app (:8000) + db (:5432)
+  test/                               unit + widget tests against an in-memory FakeBackend (which also
+                                      publishes live events to a FakeRealtime); test_app.dart wires both
+docker-compose.yml                    app (:8000, or $APP_PORT) + db (host :5433) + redis (host :6380)
 ```
 
 ## Current state
 
-### Phase 2 (in progress on `feat/phase2-servers`)
+### Phase 3 (in progress on `feat/phase3-messaging`)
+
+Real-time text is written and tested: 65 backend tests and 54 client tests. The app's own STOMP client was also run end to end against the Compose stack, with Redis: connect, presence on and off, typing, and a live message all arrived. It has not been tried by hand in the GUI or on Windows.
+
+**API additions** (all need a token; the same 404-for-non-members rule)
+
+| Method & path | Does |
+|---|---|
+| `GET /api/v1/channels/{id}/messages?before=&limit=` | History, **oldest first**. Newest `limit` (default 50, max 100), or the `limit` just older than message `before` |
+| `POST /api/v1/channels/{id}/messages` `{content}` | Send (201). 1–4000 chars, trimmed. Voice channels: 400 `{"channel": ...}` |
+| `PATCH /api/v1/messages/{id}` `{content}` | Edit, author only (403 otherwise); sets `editedAt` |
+| `DELETE /api/v1/messages/{id}` | Author, owner or admin (204) |
+| `GET /api/v1/servers/{id}/presence` | `{ "online": [userId, ...] }` among the members |
+
+Message JSON: `{ id, channelId, author: { id, username, displayName }, content, createdAt, editedAt }`.
+
+**Realtime protocol.** STOMP over a plain WebSocket at `/ws` (no SockJS). The CONNECT frame carries `Authorization: Bearer <jwt>`; a missing or bad token gets an ERROR frame. Heartbeats are 10s each way.
+
+| Destination | Events (`{ "type", "data" }`) |
+|---|---|
+| `SUBSCRIBE /topic/channels/{id}` | `message.created` / `message.updated` (message JSON), `message.deleted` `{id, channelId}`, `typing` `{channelId, userId, username, displayName}` |
+| `SUBSCRIBE /topic/servers/{id}` | `presence` `{userId, online}`, `channels.changed`, `members.changed`, `server.updated`, `server.deleted` (all `{serverId}`; clients refetch) |
+| `SEND /app/channels/{id}/typing` | Empty body. At most one event per user and channel every 3s (Redis key); clients show it ~7s |
+
+Only members may subscribe; anything else is refused. A SUBSCRIBE with a `receipt` header gets a RECEIPT once the broker has registered it (`SubscribeReceipts`; Spring's simple broker doesn't do this itself).
+
+**Decisions**
+
+- **Writes go over REST, reads arrive over STOMP.** The sender gets a normal response or field errors; everyone (sender included) gets the event. Events are published with `@TransactionalEventListener`, so rolled-back changes are never announced.
+- **Every event goes through Redis pub/sub** (`doriuss:realtime`) and each instance forwards it to its own sockets. That makes several backend instances work with the in-memory broker.
+- **Presence**: a user's sessions are a Redis set of `instanceId:sessionId`. Instances heartbeat every 10s into `presence:instances`; a sweep every 15s clears sessions of instances silent for 30s. A clean shutdown clears its own at once.
+- **Realtime lives in its own package** and depends on servers/channels/messages, never the other way round: features publish Spring events (`MessageEvent`, `ServerChangedEvent`). Hence presence is its own endpoint rather than a field on members.
+- **Client**: `Realtime` hides STOMP. Topic streams are shared and re-subscribed after reconnects. Sends are optimistic (`SendState.sending/failed`, retry or discard); a message's own event can beat its POST response, and the placeholder is matched and dropped. On every (re)connect the newest page is refetched and merged.
+
+**Next step:** try two accounts side by side in the GUI, then on Windows; then merge Phases 1–3.
+
+### Phase 2 (on `feat/phase2-servers`, not merged)
 
 The backend and client for servers, channels and membership are written and tested: 45 backend tests and 40 client tests. The app has been launched on Linux against the live Compose backend. It has not been run on Windows or merged yet.
 
@@ -155,12 +202,15 @@ Validation rules are mirrored in `client/lib/auth/auth_validators.dart` and `Reg
 
 1. **ADMIN can't be assigned yet.** The role exists and the backend honours it, but there's no endpoint to grant it. The client's `canManageServerProvider` therefore checks `ownerId`; switch it to the member's role when roles land.
 2. **Channels can't be reordered.** `position` is set on create only; there is no move endpoint.
-3. **Lists aren't live.** Another user's new channel or join shows up on the next fetch (opening the server again). Phase 3's WebSocket fixes this.
+3. **Subscriptions outlive membership.** Someone who leaves (or whose server is deleted) keeps any topic subscription made while a member until they reconnect. Fine for now; kicking (Phase 9 roles) should close it.
 4. **Port 8000 may be in use locally** by other dev tools. Compose binds `${APP_PORT:-8000}:8000`, so `APP_PORT=8080` moves it.
 5. **Linux desktop builds need `libsecret`** (for `flutter_secure_storage`); see "Running it".
-6. **Minor:** the Dockerfile's stage comments are swapped; some `pom.xml` entries pin versions the parent already manages; `.idea/` files are tracked.
+6. **Catch-up covers the newest page only.** After a reconnect, edits and deletes in older loaded pages made meanwhile aren't seen until the channel is reopened.
+7. **Typing names are a snapshot** of the display name at CONNECT.
+8. **No unread state or notifications yet**; switching channels refetches history (providers are autoDispose).
+9. **Minor:** the Dockerfile's stage comments are swapped; some `pom.xml` entries pin versions the parent already manages; `.idea/` files are tracked.
 
-Resolved since the last snapshot: `display_name` nullable in the database (V3), and the app hanging on the loading screen at startup (the binding wasn't initialised before the token read). Earlier: missing migrations, the `Message` UUID/IDENTITY mapping (entity removed until Phase 3), the Compose database name, hard-coded credentials (now in `.env`), package-by-layer for auth, `BackendApplicationTests` needing a manual database, and the client's narrow ping error handling.
+Resolved since the last snapshot: lists aren't live (server, channel and member changes now arrive as events). Earlier: `display_name` nullable in the database (V3), and the app hanging on the loading screen at startup (the binding wasn't initialised before the token read). Before that: missing migrations, the `Message` UUID/IDENTITY mapping (entity removed until Phase 3), the Compose database name, hard-coded credentials (now in `.env`), package-by-layer for auth, `BackendApplicationTests` needing a manual database, and the client's narrow ping error handling.
 
 ## Conventions
 
@@ -191,10 +241,10 @@ Resolved since the last snapshot: `display_name` nullable in the database (V3), 
 Step-by-step Linux setup, with troubleshooting, is in `RUNNING.md`. Run from the repo root unless noted. Copy `.env.example` to `.env` and fill in every value, including `JWT_SECRET` (e.g. `openssl rand -base64 48`).
 
 ```sh
-docker compose up --build        # backend + Postgres
+docker compose up --build        # backend + Postgres + Redis
 
-docker compose up db             # Postgres only
-cd backend && ./mvnw spring-boot:run   # needs SPRING_DATASOURCE_* and JWT_SECRET set
+docker compose up db redis       # Postgres (host :5433) and Redis (host :6380) only
+cd backend && ./mvnw spring-boot:run   # needs SPRING_DATASOURCE_*, JWT_SECRET, REDIS_PORT=6380
 
 cd backend && ./mvnw test        # needs Docker (Testcontainers)
 cd client && flutter run -d windows   # add --dart-define=API_BASE_URL=http://host:port to change the backend
@@ -220,8 +270,8 @@ The backend listens on `:8000` (set `APP_PORT` to use another host port, e.g. `A
 |---|---|---|
 | 0 | Foundations: ping endpoint + Flutter screen | Done |
 | 1 | Auth & accounts | Done (not yet run on Windows) |
-| 2 | Servers, channels, membership; Riverpod | **In progress**: code-complete, not yet run on Windows |
-| 3 | Real-time text (WebSocket/STOMP, Redis presence) | |
+| 2 | Servers, channels, membership; Riverpod | Code-complete, not yet run on Windows |
+| 3 | Real-time text (WebSocket/STOMP, Redis presence) | **In progress**: code-complete, end-to-end tested; GUI and Windows runs pending |
 | 4 | Voice (LiveKit Cloud) | |
 | 5 | Screen share & video | |
 | 6 | Harden & deploy (VPS, Caddy, secrets, refresh tokens) | |
