@@ -25,13 +25,13 @@ flutter:
 
   # Static instances cut from the Google Fonts variable fonts (SIL OFL 1.1; licences alongside).
   fonts:
-    - family: InstrumentSans
+    - family: Inter
       fonts:
-        - asset: assets/fonts/InstrumentSans-400.ttf
+        - asset: assets/fonts/Inter-400.ttf
           weight: 400
-        - asset: assets/fonts/InstrumentSans-500.ttf
+        - asset: assets/fonts/Inter-500.ttf
           weight: 500
-        - asset: assets/fonts/InstrumentSans-600.ttf
+        - asset: assets/fonts/Inter-600.ttf
           weight: 600
     - family: JetBrainsMono
       fonts:
