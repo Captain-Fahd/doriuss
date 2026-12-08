@@ -51,6 +51,7 @@ public class ServerService {
     public ServerResponse rename(UUID serverId, UUID userId, ServerRequest request) {
         Server server = access.requireManager(serverId, userId, "server").getServer();
         server.setName(request.name().trim());
+        events.publishEvent(new ServerChangedEvent(serverId, ServerChangedEvent.Kind.SERVER_UPDATED));
         return ServerResponse.from(server);
     }
 
@@ -61,6 +62,7 @@ public class ServerService {
             throw ApiException.forbidden("only the owner can delete a server");
         }
         servers.delete(membership.getServer());
+        events.publishEvent(new ServerChangedEvent(serverId, ServerChangedEvent.Kind.SERVER_DELETED));
     }
 
     /** Joins by invite code. Joining a server you're already in is a no-op, not an error. */
@@ -72,6 +74,7 @@ public class ServerService {
                     .user(users.getReferenceById(userId))
                     .role(MemberRole.MEMBER)
                     .build());
+            events.publishEvent(new ServerChangedEvent(server.getId(), ServerChangedEvent.Kind.MEMBERS));
         }
         return ServerResponse.from(server);
     }
@@ -82,6 +85,7 @@ public class ServerService {
             throw ApiException.conflict("membership", "the owner can't leave; delete the server instead");
         }
         memberships.delete(membership);
+        events.publishEvent(new ServerChangedEvent(serverId, ServerChangedEvent.Kind.MEMBERS));
     }
 
     @Transactional(readOnly = true)
@@ -94,6 +98,7 @@ public class ServerService {
     public ServerResponse resetInvite(UUID serverId, UUID userId) {
         Server server = access.requireManager(serverId, userId, "server").getServer();
         server.setInviteCode(newInviteCode());
+        events.publishEvent(new ServerChangedEvent(serverId, ServerChangedEvent.Kind.SERVER_UPDATED));
         return ServerResponse.from(server);
     }
 

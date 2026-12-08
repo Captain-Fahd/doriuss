@@ -84,3 +84,37 @@ POST {{host}}/api/v1/servers/{{serverId}}/invite
 Authorization: Bearer {{token}}
 
 > {% client.global.set("inviteCode", response.body.inviteCode); %}
+
+### Channels again, to pick up #general's id
+GET {{host}}/api/v1/servers/{{serverId}}/channels
+Authorization: Bearer {{token}}
+
+> {% client.global.set("channelId", response.body.filter(c => c.name === "general")[0].id); %}
+
+### Send a message -> 201 (subscribers of /topic/channels/{id} get message.created)
+POST {{host}}/api/v1/channels/{{channelId}}/messages
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"content": "hello, room"}
+
+> {% client.global.set("messageId", response.body.id); %}
+
+### History, oldest first (add &before=<oldest id> to page back)
+GET {{host}}/api/v1/channels/{{channelId}}/messages?limit=50
+Authorization: Bearer {{token}}
+
+### Edit (author only)
+PATCH {{host}}/api/v1/messages/{{messageId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"content": "hello, everyone"}
+
+### Who is online in the server
+GET {{host}}/api/v1/servers/{{serverId}}/presence
+Authorization: Bearer {{token}}
+
+### Delete (author, owner or admin)
+DELETE {{host}}/api/v1/messages/{{messageId}}
+Authorization: Bearer {{token}}

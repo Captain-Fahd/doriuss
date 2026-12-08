@@ -7,7 +7,9 @@ import io.github.cptfahd.backend.common.ApiException;
 import io.github.cptfahd.backend.servers.ServerAccess;
 import io.github.cptfahd.backend.servers.ServerCreatedEvent;
 import io.github.cptfahd.backend.servers.ServerRepository;
+import io.github.cptfahd.backend.servers.ServerChangedEvent;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,6 +26,7 @@ public class ChannelService {
     private final ChannelRepository channels;
     private final ServerRepository servers;
     private final ServerAccess access;
+    private final ApplicationEventPublisher events;
 
     /** Every new server starts with one text and one voice channel. */
     @EventListener
@@ -50,17 +53,25 @@ public class ChannelService {
                 .type(request.type())
                 .position(channels.findMaxPosition(serverId) + 1)
                 .build());
+        channelsChanged(serverId);
         return ChannelResponse.from(channel);
     }
 
     public ChannelResponse rename(UUID channelId, UUID userId, RenameChannelRequest request) {
         Channel channel = findForManager(channelId, userId);
         channel.setName(normalizeName(request.name(), channel.getType()));
+        channelsChanged(channel.getServer().getId());
         return ChannelResponse.from(channel);
     }
 
     public void delete(UUID channelId, UUID userId) {
-        channels.delete(findForManager(channelId, userId));
+        Channel channel = findForManager(channelId, userId);
+        channels.delete(channel);
+        channelsChanged(channel.getServer().getId());
+    }
+
+    private void channelsChanged(UUID serverId) {
+        events.publishEvent(new ServerChangedEvent(serverId, ServerChangedEvent.Kind.CHANNELS));
     }
 
     private Channel findForManager(UUID channelId, UUID userId) {
