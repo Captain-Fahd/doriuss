@@ -82,6 +82,7 @@ backend/                              Spring Boot app (io.github.cptfahd.backend
   src/main/resources/db/migration/    V1 users, V2 display_name, V3 display_name NOT NULL,
                                       V4 servers + memberships + channels
   Dockerfile
+  requests.http                       manual requests (IntelliJ HTTP Client): checkpoint, servers, channels
 client/                               Flutter app, Windows target first
   lib/main.dart                       ProviderContainer (retry off) → checkStoredAuth → DoriussApp
   lib/router.dart                     routerProvider: go_router routes and the authRedirect guard
@@ -105,7 +106,7 @@ docker-compose.yml                    app (:8000) + db (:5432)
 
 ### Phase 2 (in progress on `feat/phase2-servers`)
 
-The backend and client for servers, channels and membership are written and tested: 43 backend tests and 40 client tests. The app has been launched on Linux against the live Compose backend. It has not been run on Windows or merged yet.
+The backend and client for servers, channels and membership are written and tested: 45 backend tests and 40 client tests. The app has been launched on Linux against the live Compose backend. It has not been run on Windows or merged yet.
 
 **API** (all need a token; non-members get **404**, so server ids can't be probed; members get **403** on owner/admin actions)
 
@@ -129,7 +130,7 @@ Text channel names are slugged by the server (`"Off Topic"` → `off-topic`); vo
 
 ### Phase 1
 
-**Phase 1 is code-complete: backend B1–B11 and client F1–F8.** The backend passes the integration checkpoint. All four checkpoint calls were run against the real Compose build on 2026-12-05. The suite has 26 tests and runs against Postgres in Testcontainers, so Docker must be running.
+**Phase 1 is code-complete: backend B1–B11 and client F1–F8.** The backend passes the integration checkpoint. The checkpoint is automated (`AuthControllerTest.backendCheckpointFlow`, plus an expired-token 401 test) and was rerun by hand against Compose on 2026-12-08. The Phase 1 suite had 26 tests and runs against Postgres in Testcontainers, so Docker must be running.
 
 | Task | Status | Notes |
 |---|---|---|

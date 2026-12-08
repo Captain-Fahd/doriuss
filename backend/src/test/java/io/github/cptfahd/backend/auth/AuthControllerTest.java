@@ -11,6 +11,10 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import com.jayway.jsonpath.JsonPath;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.UUID;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -44,6 +48,9 @@ class AuthControllerTest {
 
     @Autowired
     JwtService jwtService;
+
+    @Autowired
+    JwtProperties jwtProperties;
 
     @BeforeEach
     void cleanDatabase() {
@@ -209,6 +216,39 @@ class AuthControllerTest {
         mockMvc.perform(get("/api/v1/ping").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.message").value("pong"));
+    }
+
+    @Test
+    void backendCheckpointFlow() throws Exception {
+        // 1. register -> 201, no hash
+        mockMvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("checkpoint", "checkpoint@example.com", "Password123")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.passwordHash").doesNotExist());
+
+        // 2. login -> 200 with a token
+        String token = login("checkpoint@example.com", "Password123");
+        assertThat(token).isNotBlank();
+
+        // 3. ping with the token -> 200
+        mockMvc.perform(get("/api/v1/ping").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+
+        // 4. ping without it -> 401
+        mockMvc.perform(get("/api/v1/ping"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void pingWithExpiredTokenReturns401() throws Exception {
+        register("johndoe", "john@example.com", "Password123");
+        UUID userId = userRepository.findAll().getFirst().getId();
+        Instant issued = Instant.now().minus(jwtProperties.expiration()).minus(Duration.ofDays(1));
+        String expired = new JwtService(jwtProperties, Clock.fixed(issued, ZoneOffset.UTC)).generateToken(userId);
+
+        mockMvc.perform(get("/api/v1/ping").header("Authorization", "Bearer " + expired))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
