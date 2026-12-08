@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/api_exceptions.dart';
 import 'channel_models.dart';
 import 'channel_repository.dart';
 
@@ -17,6 +18,15 @@ class ChannelsNotifier extends AsyncNotifier<List<Channel>> {
 
   @override
   Future<List<Channel>> build() => ref.watch(channelRepositoryProvider).list(serverId);
+
+  /// Refetches without going back to loading. Failures (e.g. the server was just deleted) keep the list.
+  Future<void> refresh() async {
+    try {
+      state = AsyncData(await _repo.list(serverId));
+    } on AppException {
+      // keep what we have
+    }
+  }
 
   Future<Channel> create(String name, ChannelType type) async {
     final channel = await _repo.create(serverId, name, type);

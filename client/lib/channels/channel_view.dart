@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../core/error_text.dart';
 import '../core/theme.dart';
 import '../servers/servers_notifier.dart';
+import '../messages/message_pane.dart';
 import '../shell/channel_sidebar.dart';
 import 'channel_models.dart';
 import 'channels_notifier.dart';
@@ -46,7 +47,7 @@ class ServerPane extends ConsumerWidget {
   }
 }
 
-/// A channel: its header, and the start of its history. Messages arrive in Phase 3, voice in Phase 4.
+/// A channel: its header, then its messages (text) or a placeholder (voice, until Phase 4).
 class ChannelView extends ConsumerWidget {
   const ChannelView({super.key, required this.channel});
 
@@ -57,8 +58,6 @@ class ChannelView extends ConsumerWidget {
     final p = Palette.of(context);
     final theme = Theme.of(context);
     final isText = channel.type == ChannelType.text;
-    final serverName = ref.watch(serverProvider(channel.serverId))?.name ?? '';
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -86,44 +85,68 @@ class ChannelView extends ConsumerWidget {
           ),
         ),
         const Divider(),
-        // History reads bottom-up, so the start of a channel sits at the bottom, like an empty page.
         Expanded(
-          child: Align(
-            alignment: Alignment.bottomLeft,
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(32, 32, 32, 40),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 560),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 56,
-                      height: 56,
-                      decoration: BoxDecoration(
-                        color: p.raised,
-                        borderRadius: BorderRadius.circular(kRadiusCard),
-                        border: Border.all(color: p.hairline),
-                      ),
-                      child: Icon(channelIcon(channel.type), size: 24, color: p.secondary),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(isText ? '#${channel.name}' : channel.name, style: theme.textTheme.headlineMedium),
-                    const SizedBox(height: 8),
-                    Text(
-                      isText
-                          ? "This is the start of #${channel.name} in $serverName. Sending messages isn't available yet."
-                          : "A voice channel in $serverName. Voice chat isn't available yet.",
-                      style: theme.textTheme.bodyLarge?.copyWith(color: p.secondary),
-                    ),
-                  ],
+          child: isText
+              ? MessagePane(key: ValueKey(channel.id), channel: channel)
+              // Voice arrives in Phase 4; until then the intro sits at the bottom, like an empty page.
+              : Align(
+                  alignment: Alignment.bottomLeft,
+                  child: SingleChildScrollView(child: ChannelIntro(channel: channel, hasMessages: false)),
                 ),
-              ),
-            ),
-          ),
         ),
       ],
+    );
+  }
+}
+
+/// The start of a channel: its icon, name and what it is. Sits above the oldest message.
+class ChannelIntro extends ConsumerWidget {
+  const ChannelIntro({super.key, required this.channel, required this.hasMessages});
+
+  final Channel channel;
+  final bool hasMessages;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = Palette.of(context);
+    final theme = Theme.of(context);
+    final isText = channel.type == ChannelType.text;
+    final serverName = ref.watch(serverProvider(channel.serverId))?.name ?? '';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(32, 32, 32, 24),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: p.raised,
+                  borderRadius: BorderRadius.circular(kRadiusCard),
+                  border: Border.all(color: p.hairline),
+                ),
+                child: Icon(channelIcon(channel.type), size: 24, color: p.secondary),
+              ),
+              const SizedBox(height: 16),
+              Text(isText ? '#${channel.name}' : channel.name, style: theme.textTheme.headlineMedium),
+              const SizedBox(height: 8),
+              Text(
+                isText
+                    ? hasMessages
+                        ? 'This is the start of #${channel.name} in $serverName.'
+                        : 'This is the start of #${channel.name} in $serverName. Nothing has been said yet.'
+                    : "A voice channel in $serverName. Voice chat isn't available yet.",
+                style: theme.textTheme.bodyLarge?.copyWith(color: p.secondary),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

@@ -36,6 +36,12 @@ class ServerRepository {
   Future<List<Member>> members(String serverId) async =>
       (await _api.getList('/api/v1/servers/$serverId/members')).map(Member.fromJson).toList();
 
+  /// The ids of the members who are online now.
+  Future<Set<String>> presence(String serverId) async {
+    final online = (await _api.get('/api/v1/servers/$serverId/presence'))['online'];
+    return online is List ? online.whereType<String>().toSet() : <String>{};
+  }
+
   /// New invite code; the old one stops working.
   Future<Server> resetInvite(String serverId) async =>
       Server.fromJson(await _api.post('/api/v1/servers/$serverId/invite'));

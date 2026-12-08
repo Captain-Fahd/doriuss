@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../auth/auth_notifier.dart';
+import '../core/api_exceptions.dart';
 import 'server_models.dart';
 import 'server_repository.dart';
 
@@ -19,6 +20,17 @@ class ServersNotifier extends AsyncNotifier<List<Server>> {
     final userId = ref.watch(currentUserProvider.select((u) => u?.id));
     if (userId == null) return const [];
     return ref.watch(serverRepositoryProvider).list();
+  }
+
+  /// Refetches without going back to loading, e.g. after another member changed something.
+  /// Failures keep the current list; the next change or visit tries again.
+  Future<void> refresh() async {
+    if (ref.read(currentUserProvider) == null) return;
+    try {
+      state = AsyncData(await _repo.list());
+    } on AppException {
+      // keep what we have
+    }
   }
 
   Future<Server> create(String name) async {

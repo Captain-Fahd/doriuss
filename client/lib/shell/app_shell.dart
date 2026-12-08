@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../channels/channel_view.dart';
 import '../core/theme.dart';
 import '../home/home_screen.dart';
+import '../realtime/realtime_providers.dart';
 import '../servers/servers_notifier.dart';
 import 'channel_sidebar.dart';
 import 'member_list.dart';
@@ -26,6 +27,8 @@ class AppShell extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Keeps server lists, channels and members current while signed in.
+    ref.watch(serverLiveUpdatesProvider);
     final serverId = this.serverId;
     final sidebar = serverId == null ? const HomeSidebar() : ChannelSidebar(serverId: serverId, channelId: channelId);
     final main = serverId == null ? const HomePane() : ServerPane(serverId: serverId, channelId: channelId);

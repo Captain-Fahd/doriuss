@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'fake_realtime.dart';
+
 /// A tiny in-memory imitation of the backend, for client tests.
 class FakeBackend {
   final users = <String, Map<String, String>>{}; // email -> user
@@ -10,7 +12,15 @@ class FakeBackend {
   final servers = <String, Map<String, Object?>>{}; // id -> server JSON
   final members = <String, List<(String userId, String role)>>{}; // serverId -> members in join order
   final channels = <String, List<Map<String, Object?>>>{}; // serverId -> channel JSON in order
+  final messages = <String, List<Map<String, Object?>>>{}; // channelId -> message JSON, oldest first
+  final online = <String>{}; // user ids
   final requests = <http.Request>[];
+
+  /// Receives the live events the real server would publish for changes made through [client].
+  final realtime = FakeRealtime();
+
+  /// Message timestamps: a fixed start, one second apart.
+  DateTime now = DateTime.utc(2026, 12, 8, 12);
   bool offline = false;
   int _ids = 0;
 
@@ -58,12 +68,13 @@ class FakeBackend {
     }
 
     // Everything below needs a signed-in user.
-    if (segments.length < 3 || !['servers', 'invites', 'channels'].contains(segments[2])) {
+    if (segments.length < 3 || !['servers', 'invites', 'channels', 'messages'].contains(segments[2])) {
       return http.Response('', 404);
     }
     if (email == null) return http.Response('', 401);
     final me = users[email]!['id']!;
-    return _servers(request.method, segments.sublist(2), body, me);
+    return _messages(request.method, segments.sublist(2), request.url.queryParameters, body, me) ??
+        _servers(request.method, segments.sublist(2), body, me);
   });
 
   http.Response _servers(String method, List<String> path, Map<String, dynamic> body, String me) {
@@ -161,8 +172,86 @@ class FakeBackend {
     return http.Response('', 404);
   }
 
+  /// Message and presence endpoints; null when the path isn't one of them.
+  http.Response? _messages(String method, List<String> path, Map<String, String> query, Map<String, dynamic> body, String me) {
+    String? serverOfChannel(String channelId) =>
+        channels.entries.where((e) => e.value.any((c) => c['id'] == channelId)).map((e) => e.key).firstOrNull;
+    bool isMember(String? serverId) => serverId != null && (members[serverId]?.any((m) => m.$1 == me) ?? false);
+    final notFound = _json(404, {'errors': {'channel': 'not found'}});
+
+    switch ((method, path)) {
+      case ('GET', ['servers', final id, 'presence']):
+        if (!isMember(id)) return _json(404, {'errors': {'server': 'not found'}});
+        return _json(200, {'online': [for (final (userId, _) in members[id]!) if (online.contains(userId)) userId]});
+      case ('GET' || 'POST', ['channels', final channelId, 'messages']):
+        final serverId = serverOfChannel(channelId);
+        if (!isMember(serverId)) return notFound;
+        final channel = channels[serverId]!.firstWhere((c) => c['id'] == channelId);
+        if (channel['type'] != 'TEXT') return _json(400, {'errors': {'channel': 'only text channels have messages'}});
+        final list = messages.putIfAbsent(channelId, () => []);
+        if (method == 'POST') {
+          final content = (body['content'] as String? ?? '').trim();
+          if (content.isEmpty) return _json(400, {'errors': {'content': 'must not be blank'}});
+          final author = users.values.firstWhere((u) => u['id'] == me);
+          now = now.add(const Duration(seconds: 1));
+          final message = <String, Object?>{
+            'id': 'message-${++_ids}',
+            'channelId': channelId,
+            'author': {'id': me, 'username': author['username'], 'displayName': author['displayName']},
+            'content': content,
+            'createdAt': now.toIso8601String(),
+            'editedAt': null,
+          };
+          list.add(message);
+          realtime.emit('/topic/channels/$channelId', 'message.created', message);
+          return _json(201, message);
+        }
+        final limit = int.tryParse(query['limit'] ?? '') ?? 50;
+        var end = list.length;
+        if (query['before'] != null) end = list.indexWhere((m) => m['id'] == query['before']);
+        if (end < 0) return _json(400, {'errors': {'before': 'is not a message in this channel'}});
+        return _json(200, list.sublist((end - limit).clamp(0, end), end));
+      case ('PATCH' || 'DELETE', ['messages', final messageId]):
+        final entry = messages.entries.where((e) => e.value.any((m) => m['id'] == messageId)).firstOrNull;
+        final serverId = entry == null ? null : serverOfChannel(entry.key);
+        if (entry == null || !isMember(serverId)) return _json(404, {'errors': {'message': 'not found'}});
+        final message = entry.value.firstWhere((m) => m['id'] == messageId);
+        final mine = (message['author'] as Map)['id'] == me;
+        final role = members[serverId]!.firstWhere((m) => m.$1 == me).$2;
+        if (method == 'DELETE') {
+          if (!mine && role == 'MEMBER') return _json(403, {'errors': {'permission': 'not allowed'}});
+          entry.value.remove(message);
+          realtime.emit('/topic/channels/${entry.key}', 'message.deleted', {'id': messageId, 'channelId': entry.key});
+          return http.Response('', 204);
+        }
+        if (!mine) return _json(403, {'errors': {'permission': 'only the author can edit a message'}});
+        message['content'] = (body['content'] as String).trim();
+        message['editedAt'] = now.add(const Duration(minutes: 1)).toIso8601String();
+        realtime.emit('/topic/channels/${entry.key}', 'message.updated', message);
+        return _json(200, message);
+    }
+    return null;
+  }
+
   Map<String, Object?> _channel(String serverId, String name, String type, int position) =>
       {'id': 'channel-${++_ids}', 'serverId': serverId, 'name': name, 'type': type, 'position': position};
+
+  /// Adds [count] messages "m1".."m[count]" by [username] to a channel, without events.
+  void seedMessages(String channelId, String username, int count) {
+    final author = users.values.firstWhere((u) => u['username'] == username);
+    final list = messages.putIfAbsent(channelId, () => []);
+    for (var i = 1; i <= count; i++) {
+      now = now.add(const Duration(seconds: 1));
+      list.add({
+        'id': 'message-${++_ids}',
+        'channelId': channelId,
+        'author': {'id': author['id'], 'username': author['username'], 'displayName': author['displayName']},
+        'content': 'm$i',
+        'createdAt': now.toIso8601String(),
+        'editedAt': null,
+      });
+    }
+  }
 
   /// Logs [email] in without going through the API; returns the token.
   String tokenFor(String email) {
