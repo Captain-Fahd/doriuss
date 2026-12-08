@@ -11,6 +11,7 @@ Orientation for anyone (human or AI) picking up this repo: what it is, where it 
 | `README.md` | Public summary of the project |
 | `IMPLEMENTATION_PLAN.md` | Full roadmap, domain model, architecture principles |
 | `PHASE_1_TASKS.md` | Task-by-task breakdown of the current phase (B1–B11, F1–F8) |
+| `RUNNING.md` | How to run it on Linux |
 | This file | Current state, decisions that override the above, known issues |
 
 ---
@@ -154,7 +155,7 @@ Validation rules are mirrored in `client/lib/auth/auth_validators.dart` and `Reg
 1. **ADMIN can't be assigned yet.** The role exists and the backend honours it, but there's no endpoint to grant it. The client's `canManageServerProvider` therefore checks `ownerId`; switch it to the member's role when roles land.
 2. **Channels can't be reordered.** `position` is set on create only; there is no move endpoint.
 3. **Lists aren't live.** Another user's new channel or join shows up on the next fetch (opening the server again). Phase 3's WebSocket fixes this.
-4. **Port 8000 may be in use locally** by other dev tools. Compose binds `8000:8000`; a compose override can map another host port.
+4. **Port 8000 may be in use locally** by other dev tools. Compose binds `${APP_PORT:-8000}:8000`, so `APP_PORT=8080` moves it.
 5. **Linux desktop builds need `libsecret`** (for `flutter_secure_storage`); see "Running it".
 6. **Minor:** the Dockerfile's stage comments are swapped; some `pom.xml` entries pin versions the parent already manages; `.idea/` files are tracked.
 
@@ -186,7 +187,7 @@ Resolved since the last snapshot: `display_name` nullable in the database (V3), 
 
 ## Running it
 
-Run from the repo root unless noted. Copy `.env.example` to `.env` and fill in every value, including `JWT_SECRET` (e.g. `openssl rand -base64 48`).
+Step-by-step Linux setup, with troubleshooting, is in `RUNNING.md`. Run from the repo root unless noted. Copy `.env.example` to `.env` and fill in every value, including `JWT_SECRET` (e.g. `openssl rand -base64 48`).
 
 ```sh
 docker compose up --build        # backend + Postgres
@@ -203,7 +204,7 @@ cd client && nix shell nixpkgs#flutter nixpkgs#libsecret nixpkgs#libsecret.dev n
 cd client && flutter test
 ```
 
-The backend listens on `:8000`, and Postgres on `:5432`.
+The backend listens on `:8000` (set `APP_PORT` to use another host port, e.g. `APP_PORT=8080 docker compose up`), and Postgres on `:5433` on the host.
 
 **Phase 1 backend checkpoint** (run before any Flutter auth work):
 
