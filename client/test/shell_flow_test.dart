@@ -70,7 +70,7 @@ void main() {
 
     await tester.tap(find.text('General')); // the voice channel
     await tester.pumpAndSettle();
-    expect(find.textContaining("Voice chat isn't available yet"), findsOneWidget);
+    expect(find.byKey(const Key('voice-join')), findsOneWidget);
 
     await tester.tap(find.byTooltip('Home'));
     await tester.pumpAndSettle();

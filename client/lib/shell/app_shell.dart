@@ -1,3 +1,4 @@
+import '../voice/voice_notifier.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -29,6 +30,9 @@ class AppShell extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // Keeps server lists, channels and members current while signed in.
     ref.watch(serverLiveUpdatesProvider);
+    ref.listen(voiceEndedProvider, (_, reason) {
+      if (reason != null) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(reason)));
+    });
     final serverId = this.serverId;
     final sidebar = serverId == null ? const HomeSidebar() : ChannelSidebar(serverId: serverId, channelId: channelId);
     final main = serverId == null ? const HomePane() : ServerPane(serverId: serverId, channelId: channelId);

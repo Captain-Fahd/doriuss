@@ -1,3 +1,4 @@
+import '../voice/voice_pane.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -85,11 +86,7 @@ class ChannelView extends ConsumerWidget {
         Expanded(
           child: isText
               ? MessagePane(key: ValueKey(channel.id), channel: channel)
-              // Voice arrives in Phase 4; until then the intro sits at the bottom, like an empty page.
-              : Align(
-                  alignment: Alignment.bottomLeft,
-                  child: SingleChildScrollView(child: ChannelIntro(channel: channel, hasMessages: false)),
-                ),
+              : VoicePane(key: ValueKey(channel.id), channel: channel),
         ),
       ],
     );
@@ -133,7 +130,7 @@ class ChannelIntro extends ConsumerWidget {
                     ? hasMessages
                         ? 'This is the start of #${channel.name} in $serverName.'
                         : 'This is the start of #${channel.name} in $serverName. Nothing has been said yet.'
-                    : "A voice channel in $serverName. Voice chat isn't available yet.",
+                    : 'A voice channel in $serverName.',
                 style: theme.textTheme.bodyMedium?.copyWith(color: p.secondary),
               ),
             ],

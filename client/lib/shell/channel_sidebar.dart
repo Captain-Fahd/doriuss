@@ -1,3 +1,4 @@
+import '../voice/voice_pane.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -106,6 +107,7 @@ class _SidebarFrame extends StatelessWidget {
             ),
             const Divider(),
             Expanded(child: body),
+            const VoiceBar(),
             const Divider(),
             const _UserPanel(),
           ],
@@ -263,7 +265,10 @@ class _ChannelList extends StatelessWidget {
         for (final c in text) _ChannelTile(channel: c, selected: c.id == selectedId, canManage: canManage),
         const SizedBox(height: 16),
         section('Voice channels', ChannelType.voice),
-        for (final c in voice) _ChannelTile(channel: c, selected: c.id == selectedId, canManage: canManage),
+        for (final c in voice) ...[
+          _ChannelTile(channel: c, selected: c.id == selectedId, canManage: canManage),
+          VoiceRosterRows(channel: c),
+        ],
       ],
     );
   }

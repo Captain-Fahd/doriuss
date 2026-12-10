@@ -11,8 +11,10 @@ dependencies:
     sdk: flutter
   flutter_riverpod: ^3.5.0
   flutter_secure_storage: ^11.2.0
+  flutter_webrtc: ^1.7.0
   go_router: ^18.1.5
   http: ^1.6.0
+  livekit_client: ^2.15.0
   lucide_icons_flutter: ^4.0.5
   stomp_dart_client: ^3.0.1
 dev_dependencies:

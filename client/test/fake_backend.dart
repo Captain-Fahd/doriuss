@@ -4,6 +4,9 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'fake_realtime.dart';
+import 'fake_voice_engine.dart';
+
+export 'fake_voice_engine.dart';
 
 /// A tiny in-memory imitation of the backend, for client tests.
 class FakeBackend {
@@ -14,6 +17,17 @@ class FakeBackend {
   final channels = <String, List<Map<String, Object?>>>{}; // serverId -> channel JSON in order
   final messages = <String, List<Map<String, Object?>>>{}; // channelId -> message JSON, oldest first
   final online = <String>{}; // user ids
+  final voice = <String, List<String>>{}; // voice channel id -> user ids in the call
+  bool voiceDisabled = false; // the server has no LiveKit secret
+
+  /// Every call engine the app made, newest last.
+  final voiceEngines = <FakeVoiceEngine>[];
+
+  FakeVoiceEngine newVoiceEngine() {
+    final engine = FakeVoiceEngine(nameOf: (id) => users.values.firstWhere((u) => u['id'] == id)['displayName']!);
+    voiceEngines.add(engine);
+    return engine;
+  }
   final requests = <http.Request>[];
 
   /// Receives the live events the real server would publish for changes made through [client].
@@ -183,6 +197,22 @@ class FakeBackend {
       case ('GET', ['servers', final id, 'presence']):
         if (!isMember(id)) return _json(404, {'errors': {'server': 'not found'}});
         return _json(200, {'online': [for (final (userId, _) in members[id]!) if (online.contains(userId)) userId]});
+      case ('GET', ['servers', final id, 'voice']):
+        if (!isMember(id)) return _json(404, {'errors': {'server': 'not found'}});
+        final ids = {for (final c in channels[id]!) c['id']};
+        return _json(200, {
+          'channels': {
+            for (final e in voice.entries)
+              if (ids.contains(e.key) && e.value.isNotEmpty) e.key: e.value,
+          },
+        });
+      case ('POST', ['channels', final channelId, 'voice']):
+        final serverId = serverOfChannel(channelId);
+        if (!isMember(serverId)) return notFound;
+        final channel = channels[serverId]!.firstWhere((c) => c['id'] == channelId);
+        if (channel['type'] != 'VOICE') return _json(400, {'errors': {'channel': 'only voice channels can be joined'}});
+        if (voiceDisabled) return _json(503, {'errors': {'voice': "isn't set up on this server"}});
+        return _json(200, {'url': 'ws://voice.test', 'token': 'lk-$me', 'room': channelId});
       case ('GET' || 'POST', ['channels', final channelId, 'messages']):
         final serverId = serverOfChannel(channelId);
         if (!isMember(serverId)) return notFound;
