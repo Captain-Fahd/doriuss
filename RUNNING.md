@@ -126,7 +126,14 @@ To see messages, typing and online dots arrive live, you need a second account s
 
 Voice from another computer needs LiveKit to advertise an address it can reach: in `.env` set `LIVEKIT_NODE_IP=<this machine's LAN IP>` and `LIVEKIT_URL=ws://<that IP>:7880`, then `docker compose up -d`.
 
-For voice, a second person can also join from LiveKit's CLI, with a user id as identity and a voice channel id as room (both from the API): `nix shell nixpkgs#livekit-cli --command lk room join --url ws://localhost:7880 --api-key devkey --api-secret <LIVEKIT_API_SECRET> --identity <user id> <channel id>`. They appear in the call and under the channel in the sidebar.
+For voice, a second person can also join from LiveKit's CLI, with a user id as identity and a voice channel id as room (both from the API). `lk` reads the key and secret from the environment, so load them from `.env` rather than typing the secret, which would leave it in your shell history:
+
+```sh
+set -a; . ./.env; set +a     # exports LIVEKIT_API_KEY and LIVEKIT_API_SECRET for this shell
+nix shell nixpkgs#livekit-cli --command lk room join --url ws://localhost:7880 --identity <user id> <channel id>
+```
+
+They appear in the call and under the channel in the sidebar.
 
 ## Stopping and resetting
 
