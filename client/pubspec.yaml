@@ -9,8 +9,14 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_riverpod: ^3.5.0
+  flutter_secure_storage: ^11.2.0
+  flutter_webrtc: ^1.7.0
+  go_router: ^18.1.5
   http: ^1.6.0
-
+  livekit_client: ^2.15.0
+  lucide_icons_flutter: ^4.0.5
+  stomp_dart_client: ^3.0.1
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -18,3 +24,20 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+
+  # Static instances cut from the Google Fonts variable fonts (SIL OFL 1.1; licences alongside).
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-400.ttf
+          weight: 400
+        - asset: assets/fonts/Inter-500.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-600.ttf
+          weight: 600
+    - family: JetBrainsMono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono-400.ttf
+          weight: 400
+        - asset: assets/fonts/JetBrainsMono-500.ttf
+          weight: 500

@@ -32,15 +32,4 @@ class SecurityConfigTest {
         assertTrue(passwordEncoder.matches(raw, hash));
         assertFalse(passwordEncoder.matches("wrong-password", hash));
     }
-
-    @Test
-    void oneEncodeCallTakesRoughly100To300Milliseconds() {
-        String raw = "correct-horse-battery-staple";
-
-        long start = System.nanoTime();
-        passwordEncoder.encode(raw);
-        long elapsedMillis = (System.nanoTime() - start) / 1_000_000;
-
-        System.out.println("BCrypt encode() took " + elapsedMillis + "ms");
-    }
 }

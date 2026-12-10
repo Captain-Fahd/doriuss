@@ -2,13 +2,21 @@ services:
   app:
     build: ./backend
     ports:
-      - "8000:8000"
+      - "${APP_PORT:-8000}:8000"
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB}
-      SPRING_DATASOURCE_USERNAME: doriuss_postgres
-      SPRING_DATASOURCE_PASSWORD: secret
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env (>= 32 bytes)}
+      REDIS_HOST: redis
+      # Clients connect to LiveKit directly, so this is the address as seen from the client's machine.
+      LIVEKIT_URL: ${LIVEKIT_URL:-ws://localhost:7880}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
     depends_on:
       db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
   db:
     image: postgres:17
@@ -17,14 +25,42 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5433:5432" # this machine only
     volumes:
       - postgres_data:/var/lib/postgresql/data/
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U doriuss_postgres"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 5
+
+  redis:
+    image: redis:7-alpine
+    # Presence and typing are short-lived state; nothing here needs to survive a restart.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      # This machine only: Redis has no password, and anyone who can reach it could publish live events.
+      - "127.0.0.1:6380:6379" # for running the backend outside Compose (REDIS_PORT=6380)
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Media server for voice. Not needed when LIVEKIT_URL points at LiveKit Cloud.
+  livekit:
+    image: livekit/livekit-server:v1.13.11
+    # The address LiveKit tells clients to send media to. Set LIVEKIT_NODE_IP to this machine's LAN IP
+    # (and LIVEKIT_URL to ws://<that IP>:7880) to let other computers join calls.
+    command: ["--config", "/etc/livekit.yaml", "--node-ip", "${LIVEKIT_NODE_IP:-127.0.0.1}"]
+    environment:
+      LIVEKIT_KEYS: "devkey: ${LIVEKIT_API_SECRET:-}"
+    volumes:
+      - ./livekit/livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "7880:7880"     # signalling (WebSocket) and the HTTP API
+      - "7881:7881"     # media over TCP, the fallback
+      - "7882:7882/udp" # media over UDP
 
 volumes:
   postgres_data:

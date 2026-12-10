@@ -1,0 +1,120 @@
+### Doriuss API: manual requests (IntelliJ HTTP Client)
+# Run top to bottom. Login saves the token; create-server saves the server id.
+# Change @host if the backend runs on another port (e.g. APP_PORT=8080).
+
+@host = http://localhost:8000
+
+### Checkpoint 1: register -> 201, no passwordHash in the body
+POST {{host}}/api/v1/auth/register
+Content-Type: application/json
+
+{"username": "alice", "displayName": "Alice", "email": "alice@example.com", "password": "Password123"}
+
+### Register again -> 409
+POST {{host}}/api/v1/auth/register
+Content-Type: application/json
+
+{"username": "alice", "email": "alice@example.com", "password": "Password123"}
+
+### Register with a blank email -> 400 with errors.email
+POST {{host}}/api/v1/auth/register
+Content-Type: application/json
+
+{"username": "bob", "email": "", "password": "Password123"}
+
+### Checkpoint 2: login -> 200 with a token
+POST {{host}}/api/v1/auth/login
+Content-Type: application/json
+
+{"email": "alice@example.com", "password": "Password123"}
+
+> {% client.global.set("token", response.body.token); %}
+
+### Login with a wrong password -> 401
+POST {{host}}/api/v1/auth/login
+Content-Type: application/json
+
+{"email": "alice@example.com", "password": "wrong-password"}
+
+### Checkpoint 3: ping with the token -> 200
+GET {{host}}/api/v1/ping
+Authorization: Bearer {{token}}
+
+### Checkpoint 4: ping without a token -> 401
+GET {{host}}/api/v1/ping
+
+### Ping with a garbage token -> 401
+GET {{host}}/api/v1/ping
+Authorization: Bearer not.a.jwt
+
+### Current user
+GET {{host}}/api/v1/users/me
+Authorization: Bearer {{token}}
+
+### Create a server -> 201 (adds #general and a General voice channel)
+POST {{host}}/api/v1/servers
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"name": "Test server"}
+
+> {% client.global.set("serverId", response.body.id); client.global.set("inviteCode", response.body.inviteCode); %}
+
+### My servers
+GET {{host}}/api/v1/servers
+Authorization: Bearer {{token}}
+
+### Channels in the server
+GET {{host}}/api/v1/servers/{{serverId}}/channels
+Authorization: Bearer {{token}}
+
+### Create a text channel ("Off Topic" becomes off-topic)
+POST {{host}}/api/v1/servers/{{serverId}}/channels
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"name": "Off Topic", "type": "TEXT"}
+
+### Members
+GET {{host}}/api/v1/servers/{{serverId}}/members
+Authorization: Bearer {{token}}
+
+### New invite code (the old one stops working)
+POST {{host}}/api/v1/servers/{{serverId}}/invite
+Authorization: Bearer {{token}}
+
+> {% client.global.set("inviteCode", response.body.inviteCode); %}
+
+### Channels again, to pick up #general's id
+GET {{host}}/api/v1/servers/{{serverId}}/channels
+Authorization: Bearer {{token}}
+
+> {% client.global.set("channelId", response.body.filter(c => c.name === "general")[0].id); %}
+
+### Send a message -> 201 (subscribers of /topic/channels/{id} get message.created)
+POST {{host}}/api/v1/channels/{{channelId}}/messages
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"content": "hello, room"}
+
+> {% client.global.set("messageId", response.body.id); %}
+
+### History, oldest first (add &before=<oldest id> to page back)
+GET {{host}}/api/v1/channels/{{channelId}}/messages?limit=50
+Authorization: Bearer {{token}}
+
+### Edit (author only)
+PATCH {{host}}/api/v1/messages/{{messageId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"content": "hello, everyone"}
+
+### Who is online in the server
+GET {{host}}/api/v1/servers/{{serverId}}/presence
+Authorization: Bearer {{token}}
+
+### Delete (author, owner or admin)
+DELETE {{host}}/api/v1/messages/{{messageId}}
+Authorization: Bearer {{token}}
