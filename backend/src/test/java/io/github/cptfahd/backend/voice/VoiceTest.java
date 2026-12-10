@@ -48,7 +48,8 @@ class VoiceTest extends RealtimeIntegrationTest {
         @SuppressWarnings("unchecked")
         Map<String, Object> grant = (Map<String, Object>) claims.get("video");
         assertThat(grant).containsEntry("room", voice).containsEntry("roomJoin", true)
-                .containsEntry("canPublishSources", List.of("microphone"));
+                .containsEntry("canPublishSources", List.of("microphone"))
+                .containsEntry("canPublishData", false);
     }
 
     @Test
@@ -120,6 +121,13 @@ class VoiceTest extends RealtimeIntegrationTest {
         mockMvc.perform(post(LiveKitWebhookController.PATH)
                         .contentType("application/webhook+json")
                         .header(HttpHeaders.AUTHORIZATION, sign(body, other))
+                        .content(body))
+                .andExpect(status().isUnauthorized());
+        String neverExpires = Jwts.builder().issuer(KEY).claim("sha256", LiveKitTokens.sha256(body))
+                .signWith(SECRET, Jwts.SIG.HS256).compact();
+        mockMvc.perform(post(LiveKitWebhookController.PATH)
+                        .contentType("application/webhook+json")
+                        .header(HttpHeaders.AUTHORIZATION, neverExpires)
                         .content(body))
                 .andExpect(status().isUnauthorized());
         call("GET", alice, "/api/v1/servers/" + server + "/voice", null).andExpect(jsonPath("$.channels").isEmpty());

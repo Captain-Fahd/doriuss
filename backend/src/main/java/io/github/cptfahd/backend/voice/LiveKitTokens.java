@@ -65,7 +65,7 @@ public class LiveKitTokens {
                 "roomJoin", true,
                 "canSubscribe", true,
                 "canPublish", true,
-                "canPublishData", true,
+                "canPublishData", false, // nothing uses data messages; grant only what calls need
                 "canPublishSources", List.of("microphone"));
         return Jwts.builder()
                 .issuer(properties.apiKey())
@@ -80,8 +80,8 @@ public class LiveKitTokens {
     }
 
     /**
-     * Checks a webhook's {@code Authorization} header: a token signed with our secret, issued for our key,
-     * whose {@code sha256} claim is the base64 SHA-256 of the exact body.
+     * Checks a webhook's {@code Authorization} header: an unexpired token signed with our secret, issued for
+     * our key, whose {@code sha256} claim is the base64 SHA-256 of the exact body.
      *
      * @throws ApiException 401 if any of that doesn't hold
      */
@@ -101,6 +101,8 @@ public class LiveKitTokens {
         } catch (JwtException | IllegalArgumentException e) {
             throw unauthorized();
         }
+        // LiveKit's tokens always expire; one that doesn't could be replayed forever.
+        if (claims.getExpiration() == null) throw unauthorized();
         String expected = sha256(body);
         Object actual = claims.get("sha256");
         if (!(actual instanceof String s)

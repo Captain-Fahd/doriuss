@@ -147,6 +147,7 @@ New server-topic event: `voice.changed` `{serverId, channelId, participants: [us
 - **One call at a time**, across servers. Joining another channel leaves the current one. Logging out, or leaving or losing the server, ends the call.
 - **Client**: `VoiceEngine` hides LiveKit (as `Realtime` hides STOMP), and tests use `FakeVoiceEngine`. Per-person volume is local only (`flutter_webrtc` `Helper.setVolume`, 0–200%) and is re-applied when that person's track is (re)subscribed. Echo cancellation, noise suppression and auto gain are on.
 - **Voice is optional**: with an empty `LIVEKIT_API_SECRET` the backend starts, and joining returns 503.
+- **Least privilege**: join tokens can't send data messages or publish anything but the microphone; webhooks without an expiry are refused. Postgres and Redis are published on `127.0.0.1` only (Redis has no password), and the backend container runs as a non-root user.
 
 **Next step:** a real two-person call in the GUI (two machines, or one plus `lk room join` from `RUNNING.md`), then Windows; then a LiveKit Cloud project for internet use.
 
@@ -246,7 +247,8 @@ Validation rules are mirrored in `client/lib/auth/auth_validators.dart` and `Reg
 9. **Nobody can be removed from a call.** Leaving or losing a server ends your own call on that device, but the backend can't disconnect anyone from LiveKit (that needs LiveKit's server API), so a call on another device carries on until it ends. Deleting a voice channel doesn't end the call in it either.
 10. **Rosters trust webhook delivery.** If the backend is down when LiveKit sends one, the roster stays wrong until that channel's next change or until its room closes. Nothing reconciles them against LiveKit yet.
 11. **Local LiveKit only works on this machine** unless `LIVEKIT_NODE_IP` and `LIVEKIT_URL` are set to a LAN address (see `RUNNING.md`); over the internet it needs LiveKit Cloud or Phase 7's TURN.
-12. **Minor:** the Dockerfile's stage comments are swapped; some `pom.xml` entries pin versions the parent already manages; `.idea/` files are tracked.
+12. **No rate limiting** on login, register, invite codes or the webhook, so passwords and codes can be guessed as fast as the server answers. Planned for Phase 6, with HTTPS (everything is plain HTTP/WS in development, so tokens cross the network unencrypted).
+13. **Minor:** some `pom.xml` entries pin versions the parent already manages; `.idea/` files are tracked.
 
 Resolved since the last snapshot: lists aren't live (server, channel and member changes now arrive as events). Earlier: `display_name` nullable in the database (V3), and the app hanging on the loading screen at startup (the binding wasn't initialised before the token read). Before that: missing migrations, the `Message` UUID/IDENTITY mapping (entity removed until Phase 3), the Compose database name, hard-coded credentials (now in `.env`), package-by-layer for auth, `BackendApplicationTests` needing a manual database, and the client's narrow ping error handling.
 
