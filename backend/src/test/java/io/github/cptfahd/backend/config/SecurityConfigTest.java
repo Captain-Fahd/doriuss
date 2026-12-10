@@ -1,26 +1,35 @@
 package io.github.cptfahd.backend.config;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-public class SecurityConfigTest {
-    private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+class SecurityConfigTest {
+
+    private final SecurityConfig securityConfig = new SecurityConfig();
+    private final org.springframework.security.crypto.password.PasswordEncoder passwordEncoder =
+            securityConfig.passwordEncoder();
 
     @Test
-    void testBcryptEncryption() {
-        String rawPassword = "Password123";
-        String hashedPasswordOne = passwordEncoder.encode(rawPassword);
-        String secondHashPassword = passwordEncoder.encode(rawPassword);
+    void sameRawPasswordEncodesDifferently() {
+        String raw = "correct-horse-battery-staple";
 
-        assertNotNull(hashedPasswordOne);
-        assertNotNull(secondHashPassword);
+        String hash1 = passwordEncoder.encode(raw);
+        String hash2 = passwordEncoder.encode(raw);
 
-        assertNotEquals(hashedPasswordOne, secondHashPassword);
-        assertTrue(passwordEncoder.matches(rawPassword, hashedPasswordOne));
-        assertTrue(passwordEncoder.matches(rawPassword, secondHashPassword));
-        assertFalse(passwordEncoder.matches("wrong", hashedPasswordOne));
+        assertNotEquals(hash1, hash2, "each encode() call should use a fresh random salt");
+        assertTrue(hash1.startsWith("$2"), "BCrypt hashes start with $2");
+        assertTrue(hash2.startsWith("$2"), "BCrypt hashes start with $2");
     }
 
+    @Test
+    void matchesIsTrueForTheRightPasswordAndFalseForAWrongOne() {
+        String raw = "correct-horse-battery-staple";
+        String hash = passwordEncoder.encode(raw);
+
+        assertTrue(passwordEncoder.matches(raw, hash));
+        assertFalse(passwordEncoder.matches("wrong-password", hash));
+    }
 }
