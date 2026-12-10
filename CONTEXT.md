@@ -2,7 +2,7 @@
 
 Orientation for anyone (human or AI) picking up this repo: what it is, where it stands, and what doesn't match the plan.
 
-*Snapshot: 2026-12-08, on branch `feat/phase3-messaging` (branched from `feat/phase2-servers`). Update "Current state" and "Known issues" as work lands.*
+*Snapshot: 2026-12-10, on branch `feat/phase4-voice` (branched from `feat/phase3-messaging`, itself from `feat/phase2-servers`). Update "Current state" and "Known issues" as work lands.*
 
 **Where to look for what**
 
@@ -48,17 +48,19 @@ Planned principles (`IMPLEMENTATION_PLAN.md` §4):
 | Layer | In the repo now | Planned, not yet present |
 |---|---|---|
 | Backend | Java 21, Spring Boot **4.1.0**, Maven wrapper | |
-| Data | PostgreSQL 17 (Compose), Spring Data JPA, Flyway; Redis 7 (presence, typing, event relay) | |
+| Data | PostgreSQL 17 (Compose), Spring Data JPA, Flyway; Redis 7 (presence, typing, voice rosters, event relay) | |
 | Auth | Spring Security 7, BCrypt, JJWT 0.13.0 (HS256, 7-day tokens), JWT filter | Refresh tokens (Phase 6) |
-| Other backend | Validation starter, Lombok, devtools, WebSocket + STOMP (simple broker); Testcontainers (Postgres, Redis) for tests | LiveKit server SDK |
-| Client | Flutter, Dart `^3.12.2`, `http`, `flutter_secure_storage`, `go_router`, `flutter_riverpod` 3.5, `stomp_dart_client` 3 | `livekit_client` |
-| Deploy | `backend/Dockerfile`, `docker-compose.yml` (app + db + redis) | Caddy, VPS |
+| Other backend | Validation starter, Lombok, devtools, WebSocket + STOMP (simple broker); Testcontainers (Postgres, Redis) for tests | |
+| Client | Flutter, Dart `^3.12.2`, `http`, `flutter_secure_storage`, `go_router`, `flutter_riverpod` 3.5, `stomp_dart_client` 3, `livekit_client` 2.15 (+ `flutter_webrtc` for per-track volume) | |
+| Media | LiveKit server 1.13 in Compose for development (`livekit/livekit.yaml`) | LiveKit Cloud (needs a project), self-hosting with TURN (Phase 7) |
+| Deploy | `backend/Dockerfile`, `docker-compose.yml` (app + db + redis + livekit) | Caddy, VPS |
 
 **Decisions that override the older docs**
 
 - **Spring Boot is 4.1.0**, not the 3.x stated in the README and plan. That means Spring Security 7 and Hibernate 7, so tutorials written for older versions may not apply. `WebSecurityConfigurerAdapter` is gone.
 - **Client state is Riverpod 3 (`flutter_riverpod`, no code generation) since Phase 2.** Phase 1 used `ChangeNotifier` + `provider`; that was migrated and `provider` removed. Automatic retry of failed providers is turned off in `main.dart`, because the UI shows its own Retry.
 - **Phase 2 is implemented by Claude at the owner's request**, unlike Phase 1's guide-only approach. There is no `PHASE_2_TASKS.md`; this file records the decisions.
+- **No LiveKit server SDK.** Join tokens and webhook checks are plain HS256 JWTs, signed and verified with JJWT, which the backend already uses.
 - **Refresh tokens are deferred to Phase 6.** Phase 1 uses a single 7-day HS256 access token.
 
 ## Repository layout
@@ -80,6 +82,8 @@ backend/                              Spring Boot app (io.github.cptfahd.backend
     realtime/                         WebSocketConfig (/ws), StompAuthInterceptor, SubscribeReceipts, Topics,
                                       RealtimeBroadcaster → Redis → RedisRelay → STOMP, MessageEventRelay,
                                       ServerEventRelay, PresenceService/Controller, SessionEvents, TypingController
+    voice/                            LiveKitProperties, LiveKitTokens (join tokens, webhook checks), VoiceRoster
+                                      (Redis), VoiceService, VoiceController, LiveKitWebhookController
     common/                           GlobalExceptionHandler, ErrorResponse ({ "errors": {...} }),
                                       ApiException (404/403/409 in that shape)
     config/SecurityConfig.java        filter chain, CORS, AuthenticationManager, BCrypt
@@ -105,17 +109,48 @@ client/                               Flutter app, Windows target first
   lib/messages/                       models, MessageRepository, messagesProvider (family), typingProvider,
                                       MessagePane (list, MessageTile, Composer), time_format
   lib/servers/presence_notifier.dart  presenceProvider (family): online member ids
+  lib/voice/                          VoiceEngine interface + LiveKitVoiceEngine, VoiceRepository,
+                                      voiceSessionProvider (the one call), voiceRosterProvider (family),
+                                      VoicePane (lobby, call, volume), VoiceBar, VoiceRosterRows
+  shell.nix                           NixOS build/run environment (Flutter, libsecret, WebRTC's libraries)
   lib/shell/                          AppShell layout, ServerRail, ChannelSidebar, MemberList, dialogs
   lib/home/                           HomePane + pingProvider
   lib/ping.dart                       Ping model, the hand-written fromJson pattern to follow
   test/                               unit + widget tests against an in-memory FakeBackend (which also
                                       publishes live events to a FakeRealtime); test_app.dart wires both
 docker-compose.yml                    app (:8000, or $APP_PORT) + db (host :5433) + redis (host :6380)
+                                      + livekit (:7880 ws, :7881 tcp, :7882 udp)
+livekit/livekit.yaml                  local LiveKit config: ports and the webhook to the app (keys come from .env)
 ```
 
 ## Current state
 
-### Phase 3 (in progress on `feat/phase3-messaging`)
+### Phase 4 (in progress on `feat/phase4-voice`)
+
+Voice channels are written and tested: 69 backend tests and 60 client tests. Against the Compose stack, LiveKit accepted the backend's tokens and rejected a forged one, and a real participant (LiveKit's CLI) joining and leaving showed up in, then left, the roster through signed webhooks. The desktop app builds and starts with WebRTC on NixOS. Two people talking through the app, and Windows, are untried.
+
+**API additions** (token required; 404 for non-members)
+
+| Method & path | Does |
+|---|---|
+| `POST /api/v1/channels/{id}/voice` | `{url, token, room}` to join a voice channel's call. Text channels: 400 `{"channel": ...}`. No LiveKit secret configured: 503 `{"voice": ...}` |
+| `GET /api/v1/servers/{id}/voice` | `{ "channels": { channelId: [userId, ...] } }`, non-empty voice channels only |
+| `POST /api/v1/livekit/webhook` | **Public**, for LiveKit only. 401 unless signed (see below) |
+
+New server-topic event: `voice.changed` `{serverId, channelId, participants: [userId, ...]}` (the full list, empty when the last person leaves).
+
+**Decisions**
+
+- **A voice channel is a LiveKit room named by the channel id; the identity is the user id**, and the token's `name` is the display name. Tokens last 10 minutes (`LIVEKIT_TOKEN_TTL`), which only limits joining; a call in progress isn't cut. Grants: join that room, subscribe, publish the microphone only (screen share is Phase 5).
+- **The backend learns who is in a call only from LiveKit's webhooks**, never from the client, so nobody can fake being in a channel. A webhook's `Authorization` is a JWT signed with the API secret, issued by the API key, whose `sha256` claim is the base64 SHA-256 of the exact body. Handled: `participant_joined`, `participant_left`, `room_finished`.
+- **Rosters live in Redis** (`voice:{channelId}`: user id → participant sid). A "left" only removes the user if the sid still matches, because rejoining from another device replaces the old participant and its "left" can arrive after the new "joined".
+- **One call at a time**, across servers. Joining another channel leaves the current one. Logging out, or leaving or losing the server, ends the call.
+- **Client**: `VoiceEngine` hides LiveKit (as `Realtime` hides STOMP), and tests use `FakeVoiceEngine`. Per-person volume is local only (`flutter_webrtc` `Helper.setVolume`, 0–200%) and is re-applied when that person's track is (re)subscribed. Echo cancellation, noise suppression and auto gain are on.
+- **Voice is optional**: with an empty `LIVEKIT_API_SECRET` the backend starts, and joining returns 503.
+
+**Next step:** a real two-person call in the GUI (two machines, or one plus `lk room join` from `RUNNING.md`), then Windows; then a LiveKit Cloud project for internet use.
+
+### Phase 3 (on `feat/phase3-messaging`, not merged)
 
 Real-time text is written and tested: 65 backend tests and 54 client tests. The app's own STOMP client was also run end to end against the Compose stack, with Redis: connect, presence on and off, typing, and a live message all arrived. It has not been tried by hand in the GUI or on Windows.
 
@@ -149,7 +184,7 @@ Only members may subscribe; anything else is refused. A SUBSCRIBE with a `receip
 - **Realtime lives in its own package** and depends on servers/channels/messages, never the other way round: features publish Spring events (`MessageEvent`, `ServerChangedEvent`). Hence presence is its own endpoint rather than a field on members.
 - **Client**: `Realtime` hides STOMP. Topic streams are shared and re-subscribed after reconnects. Sends are optimistic (`SendState.sending/failed`, retry or discard); a message's own event can beat its POST response, and the placeholder is matched and dropped. On every (re)connect the newest page is refetched and merged.
 
-**Next step:** try two accounts side by side in the GUI, then on Windows; then merge Phases 1–3.
+Still untried by hand in the GUI with two accounts, and on Windows.
 
 ### Phase 2 (on `feat/phase2-servers`, not merged)
 
@@ -204,11 +239,14 @@ Validation rules are mirrored in `client/lib/auth/auth_validators.dart` and `Reg
 2. **Channels can't be reordered.** `position` is set on create only; there is no move endpoint.
 3. **Subscriptions outlive membership.** Someone who leaves (or whose server is deleted) keeps any topic subscription made while a member until they reconnect. Fine for now; kicking (Phase 9 roles) should close it.
 4. **Port 8000 may be in use locally** by other dev tools. Compose binds `${APP_PORT:-8000}:8000`, so `APP_PORT=8080` moves it.
-5. **Linux desktop builds need `libsecret`** (for `flutter_secure_storage`); see "Running it".
+5. **Linux desktop builds need `libsecret`** (for `flutter_secure_storage`) **and `libgbm`, `libdrm` and PulseAudio** (for WebRTC); on NixOS use `client/shell.nix`. See "Running it".
 6. **Catch-up covers the newest page only.** After a reconnect, edits and deletes in older loaded pages made meanwhile aren't seen until the channel is reopened.
 7. **Typing names are a snapshot** of the display name at CONNECT.
 8. **No unread state or notifications yet**; switching channels refetches history (providers are autoDispose).
-9. **Minor:** the Dockerfile's stage comments are swapped; some `pom.xml` entries pin versions the parent already manages; `.idea/` files are tracked.
+9. **Nobody can be removed from a call.** Leaving or losing a server ends your own call on that device, but the backend can't disconnect anyone from LiveKit (that needs LiveKit's server API), so a call on another device carries on until it ends. Deleting a voice channel doesn't end the call in it either.
+10. **Rosters trust webhook delivery.** If the backend is down when LiveKit sends one, the roster stays wrong until that channel's next change or until its room closes. Nothing reconciles them against LiveKit yet.
+11. **Local LiveKit only works on this machine** unless `LIVEKIT_NODE_IP` and `LIVEKIT_URL` are set to a LAN address (see `RUNNING.md`); over the internet it needs LiveKit Cloud or Phase 7's TURN.
+12. **Minor:** the Dockerfile's stage comments are swapped; some `pom.xml` entries pin versions the parent already manages; `.idea/` files are tracked.
 
 Resolved since the last snapshot: lists aren't live (server, channel and member changes now arrive as events). Earlier: `display_name` nullable in the database (V3), and the app hanging on the loading screen at startup (the binding wasn't initialised before the token read). Before that: missing migrations, the `Message` UUID/IDENTITY mapping (entity removed until Phase 3), the Compose database name, hard-coded credentials (now in `.env`), package-by-layer for auth, `BackendApplicationTests` needing a manual database, and the client's narrow ping error handling.
 
@@ -238,10 +276,10 @@ Resolved since the last snapshot: lists aren't live (server, channel and member 
 
 ## Running it
 
-Step-by-step Linux setup, with troubleshooting, is in `RUNNING.md`. Run from the repo root unless noted. Copy `.env.example` to `.env` and fill in every value, including `JWT_SECRET` (e.g. `openssl rand -base64 48`).
+Step-by-step Linux setup, with troubleshooting, is in `RUNNING.md`. Run from the repo root unless noted. Copy `.env.example` to `.env` and fill in every value, including `JWT_SECRET` (e.g. `openssl rand -base64 48`) and, for voice, `LIVEKIT_API_SECRET` (`openssl rand -hex 32`).
 
 ```sh
-docker compose up --build        # backend + Postgres + Redis
+docker compose up --build        # backend + Postgres + Redis + LiveKit
 
 docker compose up db redis       # Postgres (host :5433) and Redis (host :6380) only
 cd backend && ./mvnw spring-boot:run   # needs SPRING_DATASOURCE_*, JWT_SECRET, REDIS_PORT=6380
@@ -249,9 +287,8 @@ cd backend && ./mvnw spring-boot:run   # needs SPRING_DATASOURCE_*, JWT_SECRET, 
 cd backend && ./mvnw test        # needs Docker (Testcontainers)
 cd client && flutter run -d windows   # add --dart-define=API_BASE_URL=http://host:port to change the backend
 
-# Linux (NixOS): flutter isn't on PATH, and the build needs libsecret
-cd client && nix shell nixpkgs#flutter nixpkgs#libsecret nixpkgs#libsecret.dev nixpkgs#pkg-config --command bash -c \
-  'export PKG_CONFIG_PATH="$(nix eval --raw nixpkgs#libsecret.dev)/lib/pkgconfig:$PKG_CONFIG_PATH"; flutter run -d linux'
+# Linux (NixOS): flutter isn't on PATH, and the build needs libsecret and WebRTC's libraries
+cd client && nix-shell --run 'flutter run -d linux'
 cd client && flutter test
 ```
 
@@ -271,8 +308,8 @@ The backend listens on `:8000` (set `APP_PORT` to use another host port, e.g. `A
 | 0 | Foundations: ping endpoint + Flutter screen | Done |
 | 1 | Auth & accounts | Done (not yet run on Windows) |
 | 2 | Servers, channels, membership; Riverpod | Code-complete, not yet run on Windows |
-| 3 | Real-time text (WebSocket/STOMP, Redis presence) | **In progress**: code-complete, end-to-end tested; GUI and Windows runs pending |
-| 4 | Voice (LiveKit Cloud) | |
+| 3 | Real-time text (WebSocket/STOMP, Redis presence) | Code-complete, end-to-end tested; GUI and Windows runs pending |
+| 4 | Voice (LiveKit) | **In progress**: code-complete against a local LiveKit, token and webhook paths tested end to end; a two-person call, Windows and LiveKit Cloud pending |
 | 5 | Screen share & video | |
 | 6 | Harden & deploy (VPS, Caddy, secrets, refresh tokens) | |
 | 7 | Self-host LiveKit + TURN *(optional)* | |

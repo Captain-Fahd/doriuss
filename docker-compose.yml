@@ -49,7 +49,9 @@ services:
   # Media server for voice. Not needed when LIVEKIT_URL points at LiveKit Cloud.
   livekit:
     image: livekit/livekit-server:v1.13.11
-    command: ["--config", "/etc/livekit.yaml", "--node-ip", "127.0.0.1"]
+    # The address LiveKit tells clients to send media to. Set LIVEKIT_NODE_IP to this machine's LAN IP
+    # (and LIVEKIT_URL to ws://<that IP>:7880) to let other computers join calls.
+    command: ["--config", "/etc/livekit.yaml", "--node-ip", "${LIVEKIT_NODE_IP:-127.0.0.1}"]
     environment:
       LIVEKIT_KEYS: "devkey: ${LIVEKIT_API_SECRET:-}"
     volumes:
