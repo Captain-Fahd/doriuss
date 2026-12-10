@@ -2,7 +2,7 @@
 
 Orientation for anyone (human or AI) picking up this repo: what it is, where it stands, and what doesn't match the plan.
 
-*Snapshot: 2026-12-10, on branch `feat/phase4-voice` (branched from `feat/phase3-messaging`, itself from `feat/phase2-servers`). Update "Current state" and "Known issues" as work lands.*
+*Snapshot: 2026-12-10, on branch `feat/phase5-video`, from `main` (which has Phases 1–4, merged in #19). Update "Current state" and "Known issues" as work lands.*
 
 **Where to look for what**
 
@@ -123,9 +123,28 @@ docker-compose.yml                    app (:8000, or $APP_PORT) + db (host :5433
 livekit/livekit.yaml                  local LiveKit config: ports and the webhook to the app (keys come from .env)
 ```
 
+## Requirements (decided 2026-12-10)
+
+- **Audience:** a few trusted friends (under ~20). Invite codes are enough; moderation stays light.
+- **Hosting (Phase 6):** a rented VPS for the backend behind Caddy (HTTPS), and LiveKit Cloud for media.
+- **Security features wanted:** revocable sessions (refresh tokens, "log out everywhere", device list), password reset by email, and end-to-end encrypted calls. Two-factor auth is not planned.
+- **Order:** Phase 5 (screen share and video) next, with E2EE; then Phase 6 (hardening and deploy).
+
+**Phase 5 scope**
+
+- Linux and Windows. Windows can't be tested from the development machine.
+- Share a chosen window or a whole screen. On Wayland, the desktop's own portal dialog does the choosing (libwebrtc uses PipeWire's ScreenCast portal).
+- System audio with a share (PulseAudio/PipeWire loopback on Linux; Windows loopback still to be confirmed).
+- Up to 1080p at 30fps for screen share; 720p for camera by default.
+- Several people can share at once; the call view has a grid and a spotlight, and you choose whose screen is big.
+- Optional camera.
+- **E2EE for voice, video and screen share, in this phase.**
+
+**E2EE design (proposed).** LiveKit's shared-key E2EE: media is encrypted on the sender's device and decrypted on the receivers', so the media server (LiveKit Cloud) only relays ciphertext. The backend creates a random key for each voice channel and gives it, over the same authenticated request as the join token, only to members. A new key (a new key index) replaces it whenever someone leaves the server, so a former member can't decrypt new calls. Trade-off: **whoever runs the backend could get the keys**. That is acceptable for a group whose own member runs the server, and it protects against the media provider. Keys exchanged between clients alone (MLS-style) would also remove the backend from the trust, at much greater complexity. The backend still sees who is in which call, and when.
+
 ## Current state
 
-### Phase 4 (in progress on `feat/phase4-voice`)
+### Phase 4 (merged to `main` in #19)
 
 Voice channels are written and tested: 69 backend tests and 60 client tests. Against the Compose stack, LiveKit accepted the backend's tokens and rejected a forged one, and a real participant (LiveKit's CLI) joining and leaving showed up in, then left, the roster through signed webhooks. The desktop app builds and starts with WebRTC on NixOS. Two people talking through the app, and Windows, are untried.
 
@@ -151,7 +170,7 @@ New server-topic event: `voice.changed` `{serverId, channelId, participants: [us
 
 **Next step:** a real two-person call in the GUI (two machines, or one plus `lk room join` from `RUNNING.md`), then Windows; then a LiveKit Cloud project for internet use.
 
-### Phase 3 (on `feat/phase3-messaging`, not merged)
+### Phase 3 (merged to `main` in #19)
 
 Real-time text is written and tested: 65 backend tests and 54 client tests. The app's own STOMP client was also run end to end against the Compose stack, with Redis: connect, presence on and off, typing, and a live message all arrived. It has not been tried by hand in the GUI or on Windows.
 
@@ -187,7 +206,7 @@ Only members may subscribe; anything else is refused. A SUBSCRIBE with a `receip
 
 Still untried by hand in the GUI with two accounts, and on Windows.
 
-### Phase 2 (on `feat/phase2-servers`, not merged)
+### Phase 2 (merged to `main` in #19)
 
 The backend and client for servers, channels and membership are written and tested: 45 backend tests and 40 client tests. The app has been launched on Linux against the live Compose backend. It has not been run on Windows or merged yet.
 
@@ -311,9 +330,9 @@ The backend listens on `:8000` (set `APP_PORT` to use another host port, e.g. `A
 | 1 | Auth & accounts | Done (not yet run on Windows) |
 | 2 | Servers, channels, membership; Riverpod | Code-complete, not yet run on Windows |
 | 3 | Real-time text (WebSocket/STOMP, Redis presence) | Code-complete, end-to-end tested; GUI and Windows runs pending |
-| 4 | Voice (LiveKit) | **In progress**: code-complete against a local LiveKit, token and webhook paths tested end to end; a two-person call, Windows and LiveKit Cloud pending |
-| 5 | Screen share & video | |
-| 6 | Harden & deploy (VPS, Caddy, secrets, refresh tokens) | |
+| 4 | Voice (LiveKit) | Merged; a two-person call, Windows and LiveKit Cloud pending |
+| 5 | Screen share & video, with E2EE calls | **Next**: scope under "Requirements" |
+| 6 | Harden & deploy (VPS + LiveKit Cloud, Caddy, rate limits, revocable sessions, password reset) | |
 | 7 | Self-host LiveKit + TURN *(optional)* | |
 | 8 | Mobile (iOS + Android) | |
 | 9+ | Roles, reactions, threads, uploads, push, search | |
