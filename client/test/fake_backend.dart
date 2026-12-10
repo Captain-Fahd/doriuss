@@ -19,6 +19,18 @@ class FakeBackend {
   final online = <String>{}; // user ids
   final voice = <String, List<String>>{}; // voice channel id -> user ids in the call
   bool voiceDisabled = false; // the server has no LiveKit secret
+  final voiceKeys = <String, Map<String, Object>>{}; // server id -> {key, keyIndex}
+  bool voiceKeyMissing = false; // an old backend that sends no e2ee key
+
+  Map<String, Object> voiceKey(String serverId) =>
+      voiceKeys.putIfAbsent(serverId, () => {'key': 'k' * 43, 'keyIndex': 0});
+
+  /// Replaces [serverId]'s call key and announces it, as the backend does when someone leaves.
+  void rotateVoiceKey(String serverId) {
+    final old = voiceKey(serverId);
+    voiceKeys[serverId] = {'key': 'r' * 43, 'keyIndex': (old['keyIndex'] as int) + 1};
+    realtime.emit('/topic/servers/$serverId', 'voice.key.rotated', {'serverId': serverId});
+  }
 
   /// Every call engine the app made, newest last.
   final voiceEngines = <FakeVoiceEngine>[];
@@ -212,7 +224,15 @@ class FakeBackend {
         final channel = channels[serverId]!.firstWhere((c) => c['id'] == channelId);
         if (channel['type'] != 'VOICE') return _json(400, {'errors': {'channel': 'only voice channels can be joined'}});
         if (voiceDisabled) return _json(503, {'errors': {'voice': "isn't set up on this server"}});
-        return _json(200, {'url': 'ws://voice.test', 'token': 'lk-$me', 'room': channelId});
+        return _json(200, {
+          'url': 'ws://voice.test',
+          'token': 'lk-$me',
+          'room': channelId,
+          if (!voiceKeyMissing) 'e2ee': voiceKey(serverId!),
+        });
+      case ('GET', ['servers', final id, 'voice', 'key']):
+        if (!isMember(id)) return _json(404, {'errors': {'server': 'not found'}});
+        return _json(200, voiceKey(id));
       case ('GET' || 'POST', ['channels', final channelId, 'messages']):
         final serverId = serverOfChannel(channelId);
         if (!isMember(serverId)) return notFound;
