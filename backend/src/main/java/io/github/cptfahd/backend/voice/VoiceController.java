@@ -27,6 +27,12 @@ public class VoiceController {
         return voice.join(channelId, user);
     }
 
+    /** The server's current call key. Fetched again when voice.key.rotated arrives. */
+    @GetMapping("/api/v1/servers/{serverId}/voice/key")
+    public VoiceKeys.VoiceKey key(@AuthenticationPrincipal AuthUser user, @PathVariable UUID serverId) {
+        return voice.key(serverId, user.id());
+    }
+
     /** Who is in each of the server's voice channels. Changes arrive as voice.changed on the server topic. */
     @GetMapping("/api/v1/servers/{serverId}/voice")
     public RosterResponse roster(@AuthenticationPrincipal AuthUser user, @PathVariable UUID serverId) {
