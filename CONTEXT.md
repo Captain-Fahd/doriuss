@@ -134,15 +134,42 @@ livekit/livekit.yaml                  local LiveKit config: ports and the webhoo
 
 - Linux and Windows. Windows can't be tested from the development machine.
 - Share a chosen window or a whole screen. On Wayland, the desktop's own portal dialog does the choosing (libwebrtc uses PipeWire's ScreenCast portal).
-- System audio with a share (PulseAudio/PipeWire loopback on Linux; Windows loopback still to be confirmed).
+- System audio with a share: Windows records the shared window's app, or everything but Doriuss for a whole screen; Linux can only record everything the speakers play (see known issue 13).
 - Up to 1080p at 30fps for screen share; 720p for camera by default.
 - Several people can share at once; the call view has a grid and a spotlight, and you choose whose screen is big.
 - Optional camera.
 - **E2EE for voice, video and screen share, in this phase.**
 
-**E2EE design (proposed).** LiveKit's shared-key E2EE: media is encrypted on the sender's device and decrypted on the receivers', so the media server (LiveKit Cloud) only relays ciphertext. The backend creates a random key for each voice channel and gives it, over the same authenticated request as the join token, only to members. A new key (a new key index) replaces it whenever someone leaves the server, so a former member can't decrypt new calls. Trade-off: **whoever runs the backend could get the keys**. That is acceptable for a group whose own member runs the server, and it protects against the media provider. Keys exchanged between clients alone (MLS-style) would also remove the backend from the trust, at much greater complexity. The backend still sees who is in which call, and when.
+**E2EE design (adopted 2026-12-11: backend-issued keys).** LiveKit's shared-key E2EE: media is encrypted on the sender's device and decrypted on the receivers', so the media server (LiveKit Cloud) only relays ciphertext. The backend creates a random key for each server (shared by its voice channels) and gives it, over the same authenticated request as the join token, only to members. A new key (a new key index) replaces it whenever someone leaves the server, so a former member can't decrypt new calls. Trade-off: **whoever runs the backend could get the keys**. That is acceptable for a group whose own member runs the server, and it protects against the media provider. Keys exchanged between clients alone (MLS-style) would also remove the backend from the trust, at much greater complexity. The backend still sees who is in which call, and when.
 
 ## Current state
+
+### Phase 5 (in progress on `feat/phase5-video`)
+
+End-to-end encrypted calls with camera and screen share: 71 backend tests and 65 client tests. Against the Compose stack: a member's join returns a 256-bit key, LiveKit accepts the token with the wider grants, a member leaving replaces the key (index 0 → 1) and the leaver gets 404 for the new one. The desktop app builds and starts on NixOS with PipeWire available for Wayland capture. A real call with video, Windows, and LiveKit Cloud are untried.
+
+**API additions** (token required; 404 for non-members)
+
+| Method & path | Does |
+|---|---|
+| `POST /api/v1/channels/{id}/voice` | Now `{url, token, room, e2ee: {key, keyIndex}}` |
+| `GET /api/v1/servers/{id}/voice/key` | `{key, keyIndex}`: the server's current call key |
+
+New server-topic event: `voice.key.rotated` `{serverId}`. It carries no key; clients in a call fetch it.
+
+**Decisions**
+
+- **One key per server** (`voice_keys`, migration V6), 32 random bytes from `SecureRandom`, base64url. Made on first join. **Leaving the server replaces it** in the same transaction (`MemberLeftEvent` → `VoiceKeys.onMemberLeft`), and `generation` goes up by one; the key's `keyIndex` is `generation mod 16`, its slot in LiveKit's key ring, so frames sealed with the old key still open during the switch. Deleting the server deletes its key.
+- **No key, no call.** The client refuses a join response without a usable key rather than falling back to unencrypted media.
+- **Rotation reaches calls in progress**: on `voice.key.rotated` the client fetches the new key and switches to its index. The person who left can't fetch it (404), so even while LiveKit keeps them connected (known issue 9) they only receive ciphertext.
+- **Undecryptable media is visible**: LiveKit's per-track E2EE state marks the tile with an open lock ("one of you may need to rejoin").
+- **Grants**: microphone, camera, `screen_share` and `screen_share_audio`; still no data messages.
+- **Quality**: camera 720p; screen 1080p up to 30fps at up to 4 Mbps.
+- **Choosing what to share**: on Wayland the desktop's portal dialog (libwebrtc talks to PipeWire's ScreenCast portal); on X11 and Windows LiveKit's own picker of screens and windows.
+- **Computer audio**: on by default on Windows. On Linux, where it would also send the call back to everyone, sharing asks first ("Screen only" is the default button).
+- **Call view**: everyone has a tile (camera, or avatar), and each shared screen gets its own. Someone else's screen takes the spotlight automatically, with the rest in a strip below; clicking any video spotlights it, and "Show everyone" returns to the grid. Clicking an avatar, or right-clicking any tile, sets that person's volume.
+
+**Next step:** a real call between two machines with camera and screen share, then Windows; then Phase 6.
 
 ### Phase 4 (merged to `main` in #19)
 
@@ -267,7 +294,10 @@ Validation rules are mirrored in `client/lib/auth/auth_validators.dart` and `Reg
 10. **Rosters trust webhook delivery.** If the backend is down when LiveKit sends one, the roster stays wrong until that channel's next change or until its room closes. Nothing reconciles them against LiveKit yet.
 11. **Local LiveKit only works on this machine** unless `LIVEKIT_NODE_IP` and `LIVEKIT_URL` are set to a LAN address (see `RUNNING.md`); over the internet it needs LiveKit Cloud or Phase 7's TURN.
 12. **No rate limiting** on login, register, invite codes or the webhook, so passwords and codes can be guessed as fast as the server answers. Planned for Phase 6, with HTTPS (everything is plain HTTP/WS in development, so tokens cross the network unencrypted).
-13. **Minor:** some `pom.xml` entries pin versions the parent already manages; `.idea/` files are tracked.
+13. **Sharing computer audio on Linux echoes the call.** libwebrtc records the PulseAudio monitor of the default output, which includes the call itself. The app asks before including it; per-app capture would need PipeWire routing.
+14. **Call keys are readable by whoever runs the backend** (they're stored in Postgres in plain form, by design: see the E2EE design above). They protect calls from the media provider and the network, not from the server's operator. Call metadata (who, when, which channel) isn't encrypted.
+15. **Participants joined with `lk room join` can't decrypt** calls now, since they have no key; they still show up in the roster.
+16. **Minor:** some `pom.xml` entries pin versions the parent already manages; `.idea/` files are tracked.
 
 Resolved since the last snapshot: lists aren't live (server, channel and member changes now arrive as events). Earlier: `display_name` nullable in the database (V3), and the app hanging on the loading screen at startup (the binding wasn't initialised before the token read). Before that: missing migrations, the `Message` UUID/IDENTITY mapping (entity removed until Phase 3), the Compose database name, hard-coded credentials (now in `.env`), package-by-layer for auth, `BackendApplicationTests` needing a manual database, and the client's narrow ping error handling.
 
@@ -331,7 +361,7 @@ The backend listens on `:8000` (set `APP_PORT` to use another host port, e.g. `A
 | 2 | Servers, channels, membership; Riverpod | Code-complete, not yet run on Windows |
 | 3 | Real-time text (WebSocket/STOMP, Redis presence) | Code-complete, end-to-end tested; GUI and Windows runs pending |
 | 4 | Voice (LiveKit) | Merged; a two-person call, Windows and LiveKit Cloud pending |
-| 5 | Screen share & video, with E2EE calls | **Next**: scope under "Requirements" |
+| 5 | Screen share & video, with E2EE calls | **In progress**: code-complete and tested; a real video call and Windows pending |
 | 6 | Harden & deploy (VPS + LiveKit Cloud, Caddy, rate limits, revocable sessions, password reset) | |
 | 7 | Self-host LiveKit + TURN *(optional)* | |
 | 8 | Mobile (iOS + Android) | |
