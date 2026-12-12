@@ -15,4 +15,5 @@ EXPOSE 8000
 # Don't run as root: a compromised app then can't do much to the container.
 RUN useradd --system --no-create-home --shell /usr/sbin/nologin doriuss
 USER doriuss
-ENTRYPOINT ["java", "-jar", "app.jar"]
+# Size the heap from the container's memory limit rather than the host's.
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "app.jar"]
