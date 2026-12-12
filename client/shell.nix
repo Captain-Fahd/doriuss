@@ -5,9 +5,9 @@ let
   # Newer nixpkgs renamed xorg.libXfoo to libxfoo; accept either.
   x = new: old: pkgs.${new} or pkgs.xorg.${old};
   # Loaded at run time: libsecret for the login keyring, and everything libwebrtc (from flutter_webrtc,
-  # for voice) links against without saying where it is.
+  # for voice) links against without saying where it is, and PipeWire, which it opens to capture the screen on Wayland.
   runtime = with pkgs; [
-    libsecret glib libgbm libdrm libpulseaudio
+    libsecret glib libgbm libdrm libpulseaudio pipewire
     (x "libx11" "libX11") (x "libxext" "libXext") (x "libxfixes" "libXfixes")
     (x "libxrandr" "libXrandr") (x "libxdamage" "libXdamage") (x "libxcomposite" "libXcomposite")
   ];

@@ -118,40 +118,91 @@ class _Call extends ConsumerWidget {
       VoiceStatus.reconnecting => 'Reconnecting',
       _ => null,
     };
+    final featured = session.spotlightVideo;
+    // Everyone gets a tile (their camera, or their avatar), and each shared screen gets its own.
+    final tiles = <_Shown>[
+      for (final x in session.participants) _Shown(x, x.camera, isScreen: false),
+      for (final x in session.participants)
+        if (x.screen != null) _Shown(x, x.screen, isScreen: true),
+    ];
+    Widget tile(_Shown s, {required Size size}) => _Tile(
+      shown: s,
+      size: size,
+      muted: s.participant.isLocal ? session.muted : s.participant.muted,
+      volume: session.volumes[s.participant.id] ?? 1,
+      featured: false,
+    );
+
+    final Widget stage;
+    if (session.participants.isEmpty) {
+      stage = Center(
+        child: Text(status ?? 'Connecting', style: theme.textTheme.bodyMedium?.copyWith(color: p.secondary)),
+      );
+    } else if (featured != null) {
+      final (who, video, isScreen) = featured;
+      final big = _Shown(who, video, isScreen: isScreen);
+      final rest = [
+        for (final s in tiles)
+          if (s.video?.id != video.id) s,
+      ];
+      stage = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: LayoutBuilder(
+                builder: (context, box) => _Tile(
+                  key: const Key('voice-spotlight'),
+                  shown: big,
+                  size: box.biggest,
+                  muted: who.isLocal ? session.muted : who.muted,
+                  volume: session.volumes[who.id] ?? 1,
+                  featured: true,
+                ),
+              ),
+            ),
+          ),
+          SizedBox(
+            height: 112,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              children: [
+                for (final s in rest)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: tile(s, size: const Size(176, 100)),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      );
+    } else {
+      stage = SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Center(
+          child: Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            alignment: WrapAlignment.center,
+            children: [for (final s in tiles) tile(s, size: const Size(240, 150))],
+          ),
+        ),
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(
-          child: session.participants.isEmpty
-              ? Center(
-                  child: Text(status ?? 'Connecting', style: theme.textTheme.bodyMedium?.copyWith(color: p.secondary)),
-                )
-              : SingleChildScrollView(
-                  padding: const EdgeInsets.all(24),
-                  child: Center(
-                    child: Wrap(
-                      spacing: 12,
-                      runSpacing: 12,
-                      alignment: WrapAlignment.center,
-                      children: [
-                        for (final participant in session.participants)
-                          _ParticipantTile(
-                            participant: participant,
-                            muted: participant.isLocal ? session.muted : participant.muted,
-                            volume: session.volumes[participant.id] ?? 1,
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-        ),
+        Expanded(child: stage),
         Padding(
-          padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+          padding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             spacing: 16,
             children: [
-              if (status != null) Text(status, key: const Key('voice-status'), style: theme.textTheme.bodySmall),
               _RoundButton(
                 key: const Key('voice-mute'),
                 tooltip: session.muted ? 'Unmute' : 'Mute',
@@ -159,6 +210,22 @@ class _Call extends ConsumerWidget {
                 background: session.muted ? p.text : p.fill,
                 foreground: session.muted ? p.page : p.text,
                 onPressed: notifier.toggleMute,
+              ),
+              _RoundButton(
+                key: const Key('voice-camera'),
+                tooltip: session.cameraOn ? 'Turn camera off' : 'Turn camera on',
+                icon: session.cameraOn ? LucideIcons.video : LucideIcons.videoOff,
+                background: session.cameraOn ? p.text : p.fill,
+                foreground: session.cameraOn ? p.page : p.text,
+                onPressed: () => _attempt(context, notifier.toggleCamera, "Couldn't turn on your camera."),
+              ),
+              _RoundButton(
+                key: const Key('voice-share'),
+                tooltip: session.sharing ? 'Stop sharing' : 'Share your screen',
+                icon: session.sharing ? LucideIcons.screenShareOff : LucideIcons.screenShare,
+                background: session.sharing ? p.accent : p.fill,
+                foreground: session.sharing ? p.onAccent : p.text,
+                onPressed: () => _attempt(context, () => _share(context, ref), "Couldn't share your screen."),
               ),
               _RoundButton(
                 key: const Key('voice-leave'),
@@ -171,9 +238,89 @@ class _Call extends ConsumerWidget {
             ],
           ),
         ),
+        Container(
+          height: 36,
+          margin: const EdgeInsets.only(bottom: 12),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            spacing: 12,
+            children: [
+              if (status != null) Text(status, key: const Key('voice-status'), style: theme.textTheme.bodySmall),
+              Tooltip(
+                message: 'Sound and video are encrypted on your device. The media server only relays them.',
+                child: Row(
+                  key: const Key('voice-e2ee'),
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 4,
+                  children: [
+                    Icon(LucideIcons.lock, size: 12, color: p.muted),
+                    Text('End-to-end encrypted', style: theme.textTheme.bodySmall?.copyWith(color: p.muted)),
+                  ],
+                ),
+              ),
+              if (featured != null)
+                TextButton(
+                  key: const Key('voice-show-all'),
+                  onPressed: () => notifier.spotlight(VoiceSession.showAll),
+                  child: const Text('Show everyone'),
+                ),
+            ],
+          ),
+        ),
       ],
     );
   }
+
+  /// Shares (or stops). Where computer audio would carry the call back to everyone, asks first.
+  Future<void> _share(BuildContext context, WidgetRef ref) async {
+    final notifier = ref.read(voiceSessionProvider.notifier);
+    var withAudio = true;
+    if (!session.sharing && notifier.shareAudioEchoesCall) {
+      final choice = await showDialog<bool>(context: context, builder: (_) => const _ShareAudioDialog());
+      if (choice == null || !context.mounted) return;
+      withAudio = choice;
+    }
+    await notifier.toggleScreenShare(context, withAudio: withAudio);
+  }
+
+  static Future<void> _attempt(BuildContext context, Future<void> Function() action, String failure) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await action();
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('$failure ${describeError(e)}')));
+    }
+  }
+}
+
+/// Linux only: computer audio is everything the speakers play, the call included.
+class _ShareAudioDialog extends StatelessWidget {
+  const _ShareAudioDialog();
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Share computer audio?'),
+    content: const SizedBox(
+      width: 360,
+      child: Text(
+        'On Linux this sends everything your computer plays, including this call, so the others '
+        'will hear themselves echo. Good for watching something together with everyone muted; '
+        'otherwise share the screen alone.',
+      ),
+    ),
+    actions: [
+      TextButton(
+        key: const Key('share-with-audio'),
+        onPressed: () => Navigator.of(context).pop(true),
+        child: const Text('Include audio'),
+      ),
+      FilledButton(
+        key: const Key('share-screen-only'),
+        onPressed: () => Navigator.of(context).pop(false),
+        child: const Text('Screen only'),
+      ),
+    ],
+  );
 }
 
 class _RoundButton extends StatelessWidget {
@@ -216,77 +363,170 @@ class _RoundButton extends StatelessWidget {
   );
 }
 
-/// One person in the call: their avatar, ringed while they speak. Others' tiles open a volume control.
-class _ParticipantTile extends ConsumerWidget {
-  const _ParticipantTile({required this.participant, required this.muted, required this.volume});
+/// What a tile shows: someone's camera or avatar ([video] null), or a screen they share.
+class _Shown {
+  const _Shown(this.participant, this.video, {required this.isScreen});
 
   final VoiceParticipant participant;
+  final VoiceVideo? video;
+  final bool isScreen;
+}
+
+/// One tile: a video, or an avatar ringed while they speak. Tapping a video puts it in the
+/// spotlight (or back, when it's there); tapping someone else's avatar, or right-clicking or
+/// long-pressing their tile, opens their volume.
+class _Tile extends ConsumerWidget {
+  const _Tile({
+    super.key,
+    required this.shown,
+    required this.size,
+    required this.muted,
+    required this.volume,
+    required this.featured,
+  });
+
+  final _Shown shown;
+  final Size size;
   final bool muted;
   final double volume;
+  final bool featured;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = Palette.of(context);
-    final theme = Theme.of(context);
-    final speaking = participant.speaking && !muted;
-    final tile = Container(
-      key: Key('voice-tile-${participant.id}'),
-      width: 168,
-      height: 136,
-      decoration: ShapeDecoration(color: p.deep, shape: continuous(kRadiusCard)),
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          AnimatedContainer(
-            key: speaking ? Key('speaking-${participant.id}') : null,
-            duration: kFast,
-            curve: kEase,
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: speaking ? p.positive : Colors.transparent, width: 2),
+    final participant = shown.participant;
+    final video = shown.video;
+    final speaking = participant.speaking && !muted && !shown.isScreen;
+    final small = size.height < 120;
+    final name = shown.isScreen
+        ? (participant.isLocal ? 'Your screen' : "${participant.name}'s screen")
+        : (participant.isLocal ? '${participant.name} (you)' : participant.name);
+    final shape = continuous(kRadiusCard);
+
+    final label = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (shown.isScreen) ...[
+          Icon(LucideIcons.monitor, size: 13, color: video != null ? Colors.white : p.secondary),
+          const SizedBox(width: 4),
+        ],
+        Flexible(
+          child: Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontFamily: kFont,
+              fontSize: small ? 12 : 14,
+              fontWeight: FontWeight.w500,
+              color: video != null ? Colors.white : p.text,
             ),
-            child: Avatar(seed: participant.id, label: initialOf(participant.name), size: 56),
           ),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Flexible(
-                child: Text(
-                  participant.isLocal ? '${participant.name} (you)' : participant.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
-                ),
-              ),
-              if (muted) ...[
-                const SizedBox(width: 4),
-                Icon(LucideIcons.micOff, key: Key('muted-${participant.id}'), size: 14, color: p.negative),
-              ],
-              if (!participant.isLocal && volume != 1) ...[
-                const SizedBox(width: 4),
-                Icon(volume == 0 ? LucideIcons.volumeX : LucideIcons.volume1, size: 14, color: p.muted),
-              ],
-            ],
+        ),
+        if (muted && !shown.isScreen) ...[
+          const SizedBox(width: 4),
+          Icon(LucideIcons.micOff, key: Key('muted-${participant.id}'), size: 13, color: p.negative),
+        ],
+        if (!participant.isLocal && volume != 1 && !shown.isScreen) ...[
+          const SizedBox(width: 4),
+          Icon(volume == 0 ? LucideIcons.volumeX : LucideIcons.volume1, size: 13, color: p.muted),
+        ],
+        if (participant.undecryptable && !shown.isScreen) ...[
+          const SizedBox(width: 4),
+          Tooltip(
+            message: "Can't decrypt their audio or video. One of you may need to rejoin.",
+            child: Icon(LucideIcons.lockOpen, key: Key('undecryptable-${participant.id}'), size: 13, color: p.negative),
           ),
         ],
-      ),
+      ],
     );
-    if (participant.isLocal) return tile;
+
+    final Widget body;
+    if (video != null) {
+      body = Stack(
+        fit: StackFit.expand,
+        children: [
+          ColoredBox(color: p.deep),
+          ref
+              .read(voiceSessionProvider.notifier)
+              .renderVideo(video, cover: !shown.isScreen, mirror: participant.isLocal && !shown.isScreen),
+          Positioned(
+            left: 8,
+            bottom: 8,
+            right: 8,
+            child: Align(
+              alignment: Alignment.bottomLeft,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: ShapeDecoration(color: Colors.black54, shape: continuous(kRadiusKey)),
+                child: label,
+              ),
+            ),
+          ),
+        ],
+      );
+    } else {
+      final avatar = small ? 40.0 : 56.0;
+      body = ColoredBox(
+        color: p.deep,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            AnimatedContainer(
+              key: speaking ? Key('speaking-${participant.id}') : null,
+              duration: kFast,
+              curve: kEase,
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: speaking ? p.positive : Colors.transparent, width: 2),
+              ),
+              child: Avatar(seed: participant.id, label: initialOf(participant.name), size: avatar),
+            ),
+            SizedBox(height: small ? 4 : 8),
+            Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: label),
+          ],
+        ),
+      );
+    }
+
+    final tile = Container(
+      key: shown.isScreen ? Key('voice-screen-${participant.id}') : Key('voice-tile-${participant.id}'),
+      width: size.width,
+      height: size.height,
+      clipBehavior: Clip.antiAlias,
+      decoration: ShapeDecoration(shape: shape),
+      foregroundDecoration: video != null && speaking
+          ? ShapeDecoration(shape: continuous(kRadiusCard, BorderSide(color: p.positive, width: 2)))
+          : null,
+      child: body,
+    );
+
+    final notifier = ref.read(voiceSessionProvider.notifier);
+    VoidCallback? onTap;
+    String? tip;
+    if (video != null) {
+      onTap = () => notifier.spotlight(featured ? VoiceSession.showAll : video.id);
+      tip = featured ? 'Show everyone' : 'Make this big';
+    } else if (!participant.isLocal) {
+      onTap = () => _showVolume(context);
+      tip = 'Volume for ${participant.name}';
+    }
+    final volumeShortcut = participant.isLocal || shown.isScreen ? null : () => _showVolume(context);
+    if (onTap == null && volumeShortcut == null) return tile;
     return Tooltip(
-      message: 'Volume for ${participant.name}',
+      message: tip ?? '',
+      waitDuration: const Duration(milliseconds: 600),
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        child: GestureDetector(onTap: () => _showVolume(context, ref), child: tile),
+        child: GestureDetector(onTap: onTap, onSecondaryTap: volumeShortcut, onLongPress: volumeShortcut, child: tile),
       ),
     );
   }
 
-  Future<void> _showVolume(BuildContext context, WidgetRef ref) => showDialog<void>(
+  Future<void> _showVolume(BuildContext context) => showDialog<void>(
     context: context,
-    builder: (context) => _VolumeDialog(participant: participant),
+    builder: (context) => _VolumeDialog(participant: shown.participant),
   );
 }
 

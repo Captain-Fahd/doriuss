@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../auth/auth_notifier.dart';
@@ -21,6 +22,9 @@ class VoiceSession {
     required this.status,
     this.participants = const [],
     this.muted = false,
+    this.cameraOn = false,
+    this.sharing = false,
+    this.spotlight,
     this.volumes = const {},
   });
 
@@ -28,6 +32,14 @@ class VoiceSession {
   final VoiceStatus status;
   final List<VoiceParticipant> participants;
   final bool muted;
+  final bool cameraOn;
+  final bool sharing;
+
+  /// The video id the user put in the spotlight, if it's still there; [showAll] for the grid even
+  /// while someone shares; null to choose automatically. See [spotlightVideo].
+  final String? spotlight;
+
+  static const showAll = '';
 
   /// Participant id → the volume the user chose for them. Missing means 1.
   final Map<String, double> volumes;
@@ -36,14 +48,42 @@ class VoiceSession {
     VoiceStatus? status,
     List<VoiceParticipant>? participants,
     bool? muted,
+    bool? cameraOn,
+    bool? sharing,
+    String? Function()? spotlight,
     Map<String, double>? volumes,
   }) => VoiceSession(
     channel: channel,
     status: status ?? this.status,
     participants: participants ?? this.participants,
     muted: muted ?? this.muted,
+    cameraOn: cameraOn ?? this.cameraOn,
+    sharing: sharing ?? this.sharing,
+    spotlight: spotlight != null ? spotlight() : this.spotlight,
     volumes: volumes ?? this.volumes,
   );
+
+  /// Every video in the call: screens first (they're what people gather to watch), then cameras.
+  List<(VoiceParticipant, VoiceVideo, bool isScreen)> get videos => [
+    for (final p in participants)
+      if (p.screen != null) (p, p.screen!, true),
+    for (final p in participants)
+      if (p.camera != null) (p, p.camera!, false),
+  ];
+
+  /// What's big: the one the user chose while it lasts, otherwise the first screen someone else is
+  /// sharing. Null shows everyone as equal tiles.
+  (VoiceParticipant, VoiceVideo, bool)? get spotlightVideo {
+    if (spotlight == showAll) return null;
+    final all = videos;
+    for (final v in all) {
+      if (v.$2.id == spotlight) return v;
+    }
+    for (final v in all) {
+      if (v.$3 && !v.$1.isLocal) return v;
+    }
+    return null;
+  }
 }
 
 final voiceSessionProvider = NotifierProvider<VoiceSessionNotifier, VoiceSession?>(VoiceSessionNotifier.new);
@@ -61,6 +101,7 @@ class VoiceEndedNotifier extends Notifier<String?> {
 class VoiceSessionNotifier extends Notifier<VoiceSession?> {
   VoiceEngine? _engine;
   StreamSubscription<VoiceRoomState>? _states;
+  StreamSubscription<RealtimeEvent>? _keyEvents;
 
   /// Bumped on every join and leave, so a slow join that lost the race tears itself down.
   var _attempt = 0;
@@ -93,10 +134,14 @@ class VoiceSessionNotifier extends Notifier<VoiceSession?> {
     final engine = ref.read(voiceEngineFactoryProvider)();
     _engine = engine;
     _states = engine.states.listen((s) => _apply(attempt, s));
+    // Someone left the server: fetch the replacement key so they can't follow what's said next.
+    _keyEvents = ref.read(realtimeProvider).events(Topics.server(channel.serverId)).listen((event) {
+      if (event.type == 'voice.key.rotated') unawaited(_rotate(attempt, channel.serverId));
+    });
     try {
       final ticket = await ref.read(voiceRepositoryProvider).join(channel.id);
       if (attempt != _attempt) return;
-      await engine.connect(ticket.url, ticket.token);
+      await engine.connect(ticket.url, ticket.token, ticket.key);
     } catch (_) {
       if (attempt == _attempt) {
         await _teardown();
@@ -122,6 +167,47 @@ class VoiceSessionNotifier extends Notifier<VoiceSession?> {
     await engine.setMicrophoneEnabled(!muted);
   }
 
+  Future<void> toggleCamera() async {
+    final current = state;
+    final engine = _engine;
+    if (current == null || engine == null) return;
+    final on = !current.cameraOn;
+    state = current.copyWith(cameraOn: on);
+    try {
+      await engine.setCameraEnabled(on);
+    } catch (_) {
+      if (state?.channel.id == current.channel.id) state = state?.copyWith(cameraOn: !on);
+      rethrow;
+    }
+  }
+
+  /// See [VoiceEngine.shareAudioEchoesCall].
+  bool get shareAudioEchoesCall => _engine?.shareAudioEchoesCall ?? false;
+
+  /// Starts sharing (asking what to share) or stops. Throws if capture fails.
+  Future<void> toggleScreenShare(BuildContext context, {bool withAudio = true}) async {
+    final current = state;
+    final engine = _engine;
+    if (current == null || engine == null) return;
+    if (current.sharing) {
+      state = current.copyWith(sharing: false);
+      await engine.stopScreenShare();
+      return;
+    }
+    final started = await engine.startScreenShare(context, withAudio: withAudio);
+    if (started && identical(engine, _engine)) state = state?.copyWith(sharing: true);
+  }
+
+  /// Draws one of the call's videos, or nothing once the call is gone.
+  Widget renderVideo(VoiceVideo video, {bool cover = false, bool mirror = false}) =>
+      _engine?.video(video, cover: cover, mirror: mirror) ?? const SizedBox.shrink();
+
+  /// Puts a video in the spotlight; [VoiceSession.showAll] for the grid; null for the automatic choice.
+  void spotlight(String? videoId) {
+    final current = state;
+    if (current != null) state = current.copyWith(spotlight: () => videoId);
+  }
+
   Future<void> setVolume(String participantId, double volume) async {
     final current = state;
     final engine = _engine;
@@ -141,11 +227,23 @@ class VoiceSessionNotifier extends Notifier<VoiceSession?> {
     state = current.copyWith(status: room.status, participants: room.participants);
   }
 
+  Future<void> _rotate(int attempt, String serverId) async {
+    try {
+      final key = await ref.read(voiceRepositoryProvider).key(serverId);
+      if (attempt == _attempt) await _engine?.setKey(key);
+    } catch (_) {
+      // We left the server too, or the network dropped. Our tile shows when media stops decrypting.
+    }
+  }
+
   Future<void> _teardown() async {
     final engine = _engine;
     final states = _states;
+    final keyEvents = _keyEvents;
     _engine = null;
     _states = null;
+    _keyEvents = null;
+    unawaited(keyEvents?.cancel());
     // Not awaited: nothing depends on it, and the engine's stream may already be closing.
     unawaited(states?.cancel());
     try {

@@ -121,6 +121,7 @@ On NixOS, launch the bundle from inside `nix-shell` so it can find `libsecret` a
 3. In the server menu next to the server's name, choose **Invite people** to get a code. Another account can join with **Join with a code**.
 4. Type in `#general` and press **Enter** to send (**Shift+Enter** for a new line). Hover a message to edit or delete it.
 5. Open the `General` voice channel and choose **Join voice**. The bar above your name keeps **Mute** and **Leave voice** on every screen. In a call, click someone's tile to change how loud they are for you.
+6. In a call, the camera button turns your camera on and the screen button shares a window or a screen. On Wayland your desktop asks what to share; elsewhere Doriuss shows a picker. Someone else's shared screen fills the view; click any video to make it big, or **Show everyone** for the grid. Calls are end-to-end encrypted: LiveKit only relays sound and video it can't read.
 
 To see messages, typing and online dots arrive live, you need a second account somewhere else. Two copies of the client on the same machine share one keyring entry, so they end up signed in as the same person. Either run the second client on another computer (with `--dart-define=API_BASE_URL=http://<this machine's IP>:8000`), or act as the second user from `backend/requests.http` or `curl`. Messages sent that way appear in the open client straight away.
 
@@ -133,7 +134,7 @@ set -a; . ./.env; set +a     # exports LIVEKIT_API_KEY and LIVEKIT_API_SECRET fo
 nix shell nixpkgs#livekit-cli --command lk room join --url ws://localhost:7880 --identity <user id> <channel id>
 ```
 
-They appear in the call and under the channel in the sidebar.
+They appear in the call and under the channel in the sidebar. Calls are end-to-end encrypted and `lk` has no key, so you won't hear each other; this checks joining and the roster, not audio.
 
 ## Stopping and resetting
 
@@ -164,4 +165,8 @@ cd client && flutter test
 | Backend run with `./mvnw spring-boot:run` fails on Redis | Start it with `docker compose up -d db redis` and set `REDIS_PORT=6380`. |
 | "Couldn't join voice. Voice isn't set up on this server" | `LIVEKIT_API_SECRET` is empty in `.env`. Set it (32+ bytes) and `docker compose up -d`. |
 | Joining voice spins, then fails | The client can't reach LiveKit at `LIVEKIT_URL` (default `ws://localhost:7880`), or UDP 7882 and TCP 7881 are blocked. `curl localhost:7880` should answer `OK`. |
+| Screen share does nothing, or fails, on Linux (Wayland) | Sharing goes through the desktop portal and PipeWire. `xdg-desktop-portal` plus your desktop's backend (`-gnome`, `-kde` or `-wlr`) must be running, and PipeWire on the library path (on NixOS, run inside `client/shell.nix`). |
+| Shared screen has no sound on Linux | Doriuss asks first on Linux; choose **Include audio**. Audio needs the PulseAudio dev package at build time (`libpulse`; delete `client/build/linux` after installing it). |
+| Others hear themselves when you share audio on Linux | Expected: Linux records everything your computer plays, the call included. Share the screen alone, or have everyone mute while you watch something. |
+| A tile shows an open lock | That person's sound or video can't be decrypted: one of you has an outdated call key, usually right after someone left the server. Leaving and rejoining the call fetches the current key. |
 | In a call, but the sidebar doesn't list who's in it | LiveKit's webhooks aren't reaching the backend. They go to `http://app:8000` inside Compose, so the backend must run in Compose. `docker compose logs livekit` shows failed deliveries. |

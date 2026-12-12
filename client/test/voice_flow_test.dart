@@ -164,4 +164,122 @@ void main() {
     expect(engine.disconnected, isTrue);
     expect(find.byKey(const Key('voice-bar')), findsNothing);
   });
+
+  testWidgets('calls are end-to-end encrypted, and a replaced key reaches the engine', (tester) async {
+    await openVoiceChannel(tester);
+    final engine = await joinCall(tester);
+    expect(engine.keys.single.index, 0);
+    expect(engine.keys.single.key, backend.voiceKey(serverId)['key']);
+    expect(find.byKey(const Key('voice-e2ee')), findsOneWidget);
+
+    backend.rotateVoiceKey(serverId);
+    await tester.pumpAndSettle();
+    expect(engine.keys.last.index, 1);
+    expect(engine.keys.last.key, backend.voiceKey(serverId)['key']);
+
+    engine.addRemote('id-bob');
+    engine.setUndecryptable('id-bob', true);
+    await tester.pump();
+    expect(find.byKey(const Key('undecryptable-id-bob')), findsOneWidget);
+    engine.setUndecryptable('id-bob', false);
+    await tester.pump();
+    expect(find.byKey(const Key('undecryptable-id-bob')), findsNothing);
+  });
+
+  testWidgets('a backend that sends no call key gets no call', (tester) async {
+    backend.voiceKeyMissing = true;
+    await openVoiceChannel(tester);
+    await tester.tap(find.byKey(const Key('voice-join')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining("Couldn't join voice."), findsOneWidget);
+    expect(backend.voiceEngines.single.keys, isEmpty);
+    expect(find.byKey(const Key('voice-join')), findsOneWidget);
+  });
+
+  testWidgets('camera and screen share show as tiles, and a shared screen takes the spotlight', (tester) async {
+    await openVoiceChannel(tester);
+    final engine = await joinCall(tester);
+
+    await tester.tap(find.byKey(const Key('voice-camera')));
+    await tester.pumpAndSettle();
+    expect(engine.cameraOn, isTrue);
+    expect(find.byKey(const Key('video-cam-id-alice')), findsOneWidget);
+
+    // Cancelling the picker shares nothing.
+    engine.cancelShare = true;
+    await tester.tap(find.byKey(const Key('voice-share')));
+    await tester.pumpAndSettle();
+    expect(engine.sharing, isFalse);
+    expect(find.byKey(const Key('voice-screen-id-alice')), findsNothing);
+
+    // Our own screen is a tile, not the spotlight.
+    engine.cancelShare = false;
+    await tester.tap(find.byKey(const Key('voice-share')));
+    await tester.pumpAndSettle();
+    expect(engine.sharing, isTrue);
+    expect(engine.sharedAudio, isTrue);
+    expect(find.byKey(const Key('voice-screen-id-alice')), findsOneWidget);
+    expect(find.byKey(const Key('voice-spotlight')), findsNothing);
+
+    // Bob's screen is.
+    engine.addRemote('id-bob', screen: true);
+    await tester.pump();
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('voice-spotlight')),
+        matching: find.byKey(const Key('video-screen-id-bob')),
+      ),
+      findsOneWidget,
+    );
+
+    // Choose ours instead, then everyone, then stop sharing.
+    await tester.tap(find.byKey(const Key('voice-screen-id-alice')));
+    await tester.pump();
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('voice-spotlight')),
+        matching: find.byKey(const Key('video-screen-id-alice')),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('voice-show-all')));
+    await tester.pump();
+    expect(find.byKey(const Key('voice-spotlight')), findsNothing);
+    expect(find.byKey(const Key('voice-screen-id-bob')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('voice-share')));
+    await tester.pumpAndSettle();
+    expect(engine.sharing, isFalse);
+    expect(find.byKey(const Key('voice-screen-id-alice')), findsNothing);
+  });
+
+  testWidgets("a camera that won't start says so and stays off", (tester) async {
+    await openVoiceChannel(tester);
+    final engine = await joinCall(tester);
+    engine.failCamera = Exception('no camera');
+    await tester.tap(find.byKey(const Key('voice-camera')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining("Couldn't turn on your camera."), findsOneWidget);
+    expect(find.byTooltip('Turn camera on'), findsOneWidget);
+  });
+
+  testWidgets('where computer audio would echo the call, sharing asks first', (tester) async {
+    await openVoiceChannel(tester);
+    final engine = await joinCall(tester);
+    engine.shareAudioEchoesCall = true;
+
+    await tester.tap(find.byKey(const Key('voice-share')));
+    await tester.pumpAndSettle();
+    expect(find.text('Share computer audio?'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('share-screen-only')));
+    await tester.pumpAndSettle();
+    expect(engine.sharing, isTrue);
+    expect(engine.sharedAudio, isFalse);
+
+    // Stopping doesn't ask.
+    await tester.tap(find.byKey(const Key('voice-share')));
+    await tester.pumpAndSettle();
+    expect(find.text('Share computer audio?'), findsNothing);
+    expect(engine.sharing, isFalse);
+  });
 }

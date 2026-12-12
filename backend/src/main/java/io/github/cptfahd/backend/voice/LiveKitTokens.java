@@ -56,7 +56,7 @@ public class LiveKitTokens {
         this.key = Keys.hmacShaKeyFor(secret);
     }
 
-    /** A token that lets {@code userId} join {@code room}, publish their microphone and hear everyone. */
+    /** A token that lets {@code userId} join {@code room}, publish their microphone, camera and screen, and see and hear everyone. */
     public String joinToken(UUID userId, String displayName, String room) {
         requireConfigured();
         Instant now = clock.instant();
@@ -66,7 +66,7 @@ public class LiveKitTokens {
                 "canSubscribe", true,
                 "canPublish", true,
                 "canPublishData", false, // nothing uses data messages; grant only what calls need
-                "canPublishSources", List.of("microphone"));
+                "canPublishSources", List.of("microphone", "camera", "screen_share", "screen_share_audio"));
         return Jwts.builder()
                 .issuer(properties.apiKey())
                 .subject(userId.toString())

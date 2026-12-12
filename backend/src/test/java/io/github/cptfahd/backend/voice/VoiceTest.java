@@ -48,8 +48,44 @@ class VoiceTest extends RealtimeIntegrationTest {
         @SuppressWarnings("unchecked")
         Map<String, Object> grant = (Map<String, Object>) claims.get("video");
         assertThat(grant).containsEntry("room", voice).containsEntry("roomJoin", true)
-                .containsEntry("canPublishSources", List.of("microphone"))
+                .containsEntry("canPublishSources", List.of("microphone", "camera", "screen_share", "screen_share_audio"))
                 .containsEntry("canPublishData", false);
+    }
+
+    @Test
+    void membersShareOneCallKeyThatIsReplacedWhenSomeoneLeaves() throws Exception {
+        String alice = tokenFor("alice");
+        String bob = tokenFor("bob");
+        String carol = tokenFor("carol");
+        String serverJson = createServer(alice, "Club");
+        String server = read(serverJson, "$.id");
+        join(bob, serverJson);
+        join(carol, serverJson);
+        String voice = voiceChannelId(alice, server);
+        Inbox aliceInbox = subscribe(connect(alice), Topics.server(UUID.fromString(server)));
+
+        String joined = call("POST", alice, "/api/v1/channels/" + voice + "/voice", null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.e2ee.keyIndex").value(0))
+                .andReturn().getResponse().getContentAsString();
+        String key = read(joined, "$.e2ee.key");
+        assertThat(java.util.Base64.getUrlDecoder().decode(key)).hasSize(32);
+        call("GET", bob, "/api/v1/servers/" + server + "/voice/key", null)
+                .andExpect(jsonPath("$.key").value(key))
+                .andExpect(jsonPath("$.keyIndex").value(0));
+
+        call("DELETE", carol, "/api/v1/servers/" + server + "/members/me", null).andExpect(status().isNoContent());
+        String rotated = aliceInbox.next("voice.key.rotated");
+        assertThat(rotated).doesNotContain(key);
+        aliceInbox.next("members.changed");
+
+        String fresh = call("GET", alice, "/api/v1/servers/" + server + "/voice/key", null)
+                .andExpect(jsonPath("$.keyIndex").value(1))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(read(fresh, "$.key")).isNotEqualTo(key);
+        assertThat(rotated).doesNotContain(read(fresh, "$.key"));
+        call("GET", carol, "/api/v1/servers/" + server + "/voice/key", null).andExpect(status().isNotFound());
+        call("POST", carol, "/api/v1/channels/" + voice + "/voice", null).andExpect(status().isNotFound());
     }
 
     @Test

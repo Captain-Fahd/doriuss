@@ -13,6 +13,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -37,11 +38,13 @@ public class VoiceService {
     private final LiveKitTokens tokens;
     private final VoiceRoster roster;
     private final RealtimeBroadcaster broadcaster;
+    private final VoiceKeys keys;
 
-    public record JoinResponse(String url, String token, String room) {
+    /** @param e2ee the server's call key; clients must encrypt with it, and join no call without it */
+    public record JoinResponse(String url, String token, String room, VoiceKeys.VoiceKey e2ee) {
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public JoinResponse join(UUID channelId, AuthUser user) {
         Channel channel = channels.findById(channelId).orElseThrow(() -> ApiException.notFound("channel"));
         access.requireMember(channel.getServer().getId(), user.id(), "channel");
@@ -49,7 +52,21 @@ public class VoiceService {
             throw ApiException.badRequest("channel", "only voice channels can be joined");
         }
         String room = channelId.toString();
-        return new JoinResponse(properties.url(), tokens.joinToken(user.id(), user.displayName(), room), room);
+        String token = tokens.joinToken(user.id(), user.displayName(), room);
+        return new JoinResponse(properties.url(), token, room, keys.current(channel.getServer().getId()));
+    }
+
+    /** The server's current call key, for members already in a call after a rotation. */
+    @Transactional
+    public VoiceKeys.VoiceKey key(UUID serverId, UUID userId) {
+        access.requireMember(serverId, userId, "server");
+        return keys.current(serverId);
+    }
+
+    /** After the rotation commits: members in a call fetch the new key. The event carries none. */
+    @TransactionalEventListener
+    public void onKeyRotated(VoiceKeyRotatedEvent event) {
+        broadcaster.send(Topics.server(event.serverId()), "voice.key.rotated", Map.of("serverId", event.serverId()));
     }
 
     /** Non-empty voice channels in the server, each with who is in it. */

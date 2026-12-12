@@ -85,6 +85,7 @@ public class ServerService {
             throw ApiException.conflict("membership", "the owner can't leave; delete the server instead");
         }
         memberships.delete(membership);
+        events.publishEvent(new MemberLeftEvent(serverId, userId));
         events.publishEvent(new ServerChangedEvent(serverId, ServerChangedEvent.Kind.MEMBERS));
     }
 

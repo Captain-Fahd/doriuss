@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li>{@code /topic/channels/{id}}: message.created, message.updated, message.deleted, typing</li>
  *   <li>{@code /topic/servers/{id}}: presence, channels.changed, members.changed, server.updated, server.deleted,
- *       voice.changed</li>
+ *       voice.changed, voice.key.rotated</li>
  * </ul>
  */
 public final class Topics {
