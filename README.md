@@ -11,7 +11,8 @@ A self-hosted, extensible chat platform with voice, video, and screen sharing �
 - Text chat with real-time messaging, presence, and typing indicators
 - Voice channels for multi-party calls (up to ~10 people)
 - Screen sharing and optional camera
-- Servers, channels, and membership — the familiar server/channel model
+- Servers, channels, and membership — the familiar server/channel model, with owner, admin and member roles
+- End-to-end encrypted calls, revocable sessions per device, password reset by email, rate limits
 
 Media never flows through the backend. Spring Boot handles auth, CRUD, and WebSocket messaging; LiveKit handles voice, video, and screen share. The server only mints scoped access tokens and reacts to room webhooks.
 
@@ -21,13 +22,13 @@ Media never flows through the backend. Spring Boot handles auth, CRUD, and WebSo
 
 | Layer | Choice |
 |---|---|
-| API & real-time | Spring Boot 3.x, REST, WebSocket + STOMP |
+| API & real-time | Spring Boot 4.x, REST, WebSocket + STOMP |
 | Database | PostgreSQL + Flyway migrations |
 | Cache / pub-sub | Redis (presence, typing, multi-instance relay) |
-| Auth | Spring Security + JWT |
+| Auth | Spring Security, short-lived JWTs + rotating refresh tokens |
 | Media | LiveKit (Cloud first, self-hosted later) |
 | Client | Flutter + Riverpod |
-| Deploy | Docker Compose, Caddy (auto-TLS) on a VPS |
+| Deploy | Docker Compose, Caddy (auto-TLS) on a VPS — see `DEPLOY.md` |
 
 ---
 
