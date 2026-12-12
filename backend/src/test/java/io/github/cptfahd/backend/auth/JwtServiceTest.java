@@ -20,27 +20,45 @@ class JwtServiceTest {
     private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
 
     private static JwtService serviceAt(Instant instant) {
-        return new JwtService(new JwtProperties(SECRET, Duration.ofDays(7)), Clock.fixed(instant, ZoneOffset.UTC));
+        return new JwtService(new JwtProperties(SECRET, Duration.ofDays(7), Duration.ofDays(30)), Clock.fixed(instant, ZoneOffset.UTC));
     }
 
     @Test
-    void generatedTokenRoundTripsUserIdAndTimestamps() {
+    void generatedTokenRoundTripsUserSessionAndTimestamps() {
         JwtService jwt = serviceAt(NOW);
         UUID userId = UUID.randomUUID();
+        UUID sessionId = UUID.randomUUID();
 
-        String token = jwt.generateToken(userId);
+        String token = jwt.generateToken(userId, sessionId);
 
         assertThat(token.split("\\.")).hasSize(3);
         var claims = jwt.parseToken(token);
         assertThat(claims.getSubject()).isEqualTo(userId.toString());
         assertThat(claims.getIssuedAt().toInstant()).isEqualTo(NOW);
         assertThat(claims.getExpiration().toInstant()).isEqualTo(NOW.plus(Duration.ofDays(7)));
-        assertThat(jwt.extractUserId(token)).isEqualTo(userId);
+        assertThat(jwt.parseAccessToken(token)).isEqualTo(new JwtService.AccessToken(userId, sessionId));
+    }
+
+    @Test
+    void tokenWithoutSessionIsNotAnAccessToken() {
+        JwtService jwt = serviceAt(NOW);
+        String legacy = io.jsonwebtoken.Jwts.builder()
+                .subject(UUID.randomUUID().toString())
+                .expiration(java.util.Date.from(NOW.plus(Duration.ofDays(1))))
+                .signWith(io.jsonwebtoken.security.Keys.hmacShaKeyFor(SECRET.getBytes()))
+                .compact();
+
+        assertThatThrownBy(() -> jwt.parseAccessToken(legacy)).isInstanceOf(JwtException.class);
+    }
+
+    @Test
+    void accessTokensDefaultToFifteenMinutes() {
+        assertThat(new JwtProperties(SECRET, null, null).expiration()).isEqualTo(Duration.ofMinutes(15));
     }
 
     @Test
     void expiredTokenIsRejected() {
-        String token = serviceAt(NOW).generateToken(UUID.randomUUID());
+        String token = serviceAt(NOW).generateToken(UUID.randomUUID(), UUID.randomUUID());
 
         JwtService eightDaysLater = serviceAt(NOW.plus(Duration.ofDays(8)));
 
@@ -50,9 +68,9 @@ class JwtServiceTest {
     @Test
     void tokenSignedWithAnotherKeyIsRejected() {
         JwtService other = new JwtService(
-                new JwtProperties("another-secret-another-secret-another-secret", Duration.ofDays(7)),
+                new JwtProperties("another-secret-another-secret-another-secret", Duration.ofDays(7), null),
                 Clock.fixed(NOW, ZoneOffset.UTC));
-        String foreignToken = other.generateToken(UUID.randomUUID());
+        String foreignToken = other.generateToken(UUID.randomUUID(), UUID.randomUUID());
 
         assertThatThrownBy(() -> serviceAt(NOW).parseToken(foreignToken)).isInstanceOf(SignatureException.class);
     }
@@ -60,7 +78,7 @@ class JwtServiceTest {
     @Test
     void tamperedTokenIsRejected() {
         JwtService jwt = serviceAt(NOW);
-        String token = jwt.generateToken(UUID.randomUUID());
+        String token = jwt.generateToken(UUID.randomUUID(), UUID.randomUUID());
         String[] parts = token.split("\\.");
         String forgedPayload = java.util.Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(("{\"sub\":\"" + UUID.randomUUID() + "\",\"exp\":9999999999}").getBytes());
@@ -76,9 +94,9 @@ class JwtServiceTest {
 
     @Test
     void shortOrMissingSecretFailsFast() {
-        assertThatThrownBy(() -> new JwtService(new JwtProperties("too-short", Duration.ofDays(7))))
+        assertThatThrownBy(() -> new JwtService(new JwtProperties("too-short", Duration.ofDays(7), null)))
                 .isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> new JwtService(new JwtProperties("", Duration.ofDays(7))))
+        assertThatThrownBy(() -> new JwtService(new JwtProperties("", Duration.ofDays(7), null)))
                 .isInstanceOf(IllegalStateException.class);
     }
 }

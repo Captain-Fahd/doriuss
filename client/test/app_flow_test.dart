@@ -60,8 +60,7 @@ void main() {
   });
 
   testWidgets('stored token skips the login screen', (tester) async {
-    backend.tokens['saved'] = 'john@example.com';
-    await storage.write('saved');
+    await storage.write(backend.sessionFor('john@example.com'));
 
     await pumpApp(tester);
 

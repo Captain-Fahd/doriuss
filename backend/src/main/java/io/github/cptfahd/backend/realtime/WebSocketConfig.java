@@ -11,6 +11,7 @@ import org.springframework.scheduling.TaskScheduler;
 import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
+import org.springframework.web.socket.config.annotation.WebSocketTransportRegistration;
 
 import java.util.List;
 
@@ -30,14 +31,17 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     private final StompAuthInterceptor authInterceptor;
     private final SubscribeReceipts subscribeReceipts;
+    private final LiveSessions liveSessions;
     private final List<String> allowedOrigins;
     private TaskScheduler brokerScheduler;
 
     public WebSocketConfig(StompAuthInterceptor authInterceptor, SubscribeReceipts subscribeReceipts,
-                           @Value("${app.cors.allowed-origins:http://localhost:3000}") List<String> allowedOrigins) {
+                           LiveSessions liveSessions,
+                           @Value("${app.cors.allowed-origins:}") List<String> allowedOrigins) {
         this.authInterceptor = authInterceptor;
         this.subscribeReceipts = subscribeReceipts;
-        this.allowedOrigins = allowedOrigins;
+        this.liveSessions = liveSessions;
+        this.allowedOrigins = allowedOrigins.stream().filter(o -> !o.isBlank()).toList();
     }
 
     @Autowired
@@ -57,6 +61,12 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 .setHeartbeatValue(new long[]{HEARTBEAT_MS, HEARTBEAT_MS})
                 .setTaskScheduler(brokerScheduler);
         registry.setApplicationDestinationPrefixes("/app");
+    }
+
+    /** Tracks connections, so revoked devices can be disconnected and removed members unsubscribed. */
+    @Override
+    public void configureWebSocketTransport(WebSocketTransportRegistration registration) {
+        registration.addDecoratorFactory(liveSessions);
     }
 
     @Override

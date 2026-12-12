@@ -64,7 +64,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               onFieldSubmitted: (_) => _submit(),
               validator: (v) => validateRequired(v, 'Password'),
             ),
-            const SizedBox(height: 24),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: isLoading
+                    ? null
+                    : () {
+                        ref.read(authProvider.notifier).clearError();
+                        context.go('/forgot-password');
+                      },
+                child: const Text('Forgot password?'),
+              ),
+            ),
+            const SizedBox(height: 8),
             SubmitButton(label: 'Log in', loading: isLoading, onPressed: _submit),
             const SizedBox(height: 8),
             TextButton(

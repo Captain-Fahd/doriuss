@@ -67,6 +67,7 @@ public class ChannelService {
     public void delete(UUID channelId, UUID userId) {
         Channel channel = findForManager(channelId, userId);
         channels.delete(channel);
+        events.publishEvent(new ChannelDeletedEvent(channel.getServer().getId(), channelId, channel.getType()));
         channelsChanged(channel.getServer().getId());
     }
 

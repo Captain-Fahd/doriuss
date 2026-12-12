@@ -7,10 +7,13 @@ import io.github.cptfahd.backend.channels.ChannelType;
 import io.github.cptfahd.backend.common.ApiException;
 import io.github.cptfahd.backend.realtime.RealtimeBroadcaster;
 import io.github.cptfahd.backend.realtime.Topics;
+import io.github.cptfahd.backend.channels.ChannelDeletedEvent;
+import io.github.cptfahd.backend.servers.MemberLeftEvent;
 import io.github.cptfahd.backend.servers.ServerAccess;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -39,6 +42,7 @@ public class VoiceService {
     private final VoiceRoster roster;
     private final RealtimeBroadcaster broadcaster;
     private final VoiceKeys keys;
+    private final LiveKitRooms rooms;
 
     /** @param e2ee the server's call key; clients must encrypt with it, and join no call without it */
     public record JoinResponse(String url, String token, String room, VoiceKeys.VoiceKey e2ee) {
@@ -67,6 +71,29 @@ public class VoiceService {
     @TransactionalEventListener
     public void onKeyRotated(VoiceKeyRotatedEvent event) {
         broadcaster.send(Topics.server(event.serverId()), "voice.key.rotated", Map.of("serverId", event.serverId()));
+    }
+
+    /**
+     * Someone left or was removed: take them out of any of the server's calls they're in, on every device.
+     * Their roster entry goes when LiveKit's participant_left webhook arrives.
+     */
+    @Async
+    @TransactionalEventListener
+    public void onMemberLeft(MemberLeftEvent event) {
+        for (Channel channel : channels.findAllByServerIdOrderByPositionAscCreatedAtAsc(event.serverId())) {
+            if (channel.getType() == ChannelType.VOICE && roster.participants(channel.getId()).contains(event.userId())) {
+                rooms.removeParticipant(channel.getId().toString(), event.userId().toString());
+            }
+        }
+    }
+
+    /** A deleted voice channel's call ends for everyone in it. */
+    @Async
+    @TransactionalEventListener
+    public void onChannelDeleted(ChannelDeletedEvent event) {
+        if (event.type() != ChannelType.VOICE) return;
+        if (!roster.participants(event.channelId()).isEmpty()) rooms.deleteRoom(event.channelId().toString());
+        roster.clear(event.channelId());
     }
 
     /** Non-empty voice channels in the server, each with who is in it. */

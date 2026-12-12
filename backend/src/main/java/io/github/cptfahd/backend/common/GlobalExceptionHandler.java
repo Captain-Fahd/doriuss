@@ -1,6 +1,8 @@
 package io.github.cptfahd.backend.common;
 
 import io.github.cptfahd.backend.auth.DuplicateFieldException;
+import io.github.cptfahd.backend.ratelimit.RateLimitedException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -46,6 +48,14 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ErrorResponse> handleApi(ApiException ex) {
         return ResponseEntity.status(ex.getStatus()).body(ErrorResponse.of(ex.getField(), ex.getMessage()));
+    }
+
+    /** A per-account limit in a service (the per-IP ones answer in RateLimitFilter, in the same shape). */
+    @ExceptionHandler(RateLimitedException.class)
+    public ResponseEntity<ErrorResponse> handleRateLimited(RateLimitedException ex) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(ex.getRetryAfterSeconds()))
+                .body(ErrorResponse.of("rate", ex.getMessage()));
     }
 
     @ExceptionHandler(DuplicateFieldException.class)

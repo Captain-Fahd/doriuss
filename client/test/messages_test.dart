@@ -17,7 +17,7 @@ void main() {
   late FakeBackend backend;
 
   Future<ProviderContainer> signedIn(String email) async {
-    final container = testContainer(backend, InMemoryTokenStorage(backend.tokenFor(email)));
+    final container = testContainer(backend, InMemoryTokenStorage(backend.sessionFor(email)));
     await container.read(authProvider.notifier).checkStoredAuth();
     return container;
   }

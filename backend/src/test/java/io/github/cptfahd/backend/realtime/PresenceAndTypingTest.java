@@ -22,7 +22,7 @@ class PresenceAndTypingTest extends RealtimeIntegrationTest {
     StringRedisTemplate redis;
 
     private String userId(String token) {
-        return jwtService.extractUserId(token).toString();
+        return jwtService.parseAccessToken(token).userId().toString();
     }
 
     @Test

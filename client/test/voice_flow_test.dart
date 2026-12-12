@@ -20,7 +20,7 @@ void main() {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final container = testContainer(backend, InMemoryTokenStorage(backend.tokenFor('alice@example.com')));
+    final container = testContainer(backend, InMemoryTokenStorage(backend.sessionFor('alice@example.com')));
     await tester.pumpWidget(UncontrolledProviderScope(container: container, child: const DoriussApp()));
     await container.read(authProvider.notifier).checkStoredAuth();
     await tester.pumpAndSettle();

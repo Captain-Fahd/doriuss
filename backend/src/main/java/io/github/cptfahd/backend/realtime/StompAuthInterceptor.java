@@ -1,11 +1,9 @@
 package io.github.cptfahd.backend.realtime;
 
+import io.github.cptfahd.backend.auth.AccessTokenAuthenticator;
 import io.github.cptfahd.backend.auth.AuthUser;
-import io.github.cptfahd.backend.auth.JwtService;
-import io.github.cptfahd.backend.auth.UserRepository;
 import io.github.cptfahd.backend.channels.ChannelRepository;
 import io.github.cptfahd.backend.servers.MembershipRepository;
-import io.jsonwebtoken.JwtException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
@@ -26,7 +24,8 @@ import java.util.UUID;
  * <ul>
  *   <li>CONNECT must carry {@code Authorization: Bearer <jwt>} as a STOMP header. Browsers can't set
  *       headers on the WebSocket handshake, so the token travels in the first frame instead.</li>
- *   <li>SUBSCRIBE is allowed only to a {@link Topics} destination of a server the user belongs to.</li>
+ *   <li>SUBSCRIBE is allowed only to a {@link Topics} destination of a server the user belongs to, or to
+ *       the user's own topic. {@link LiveSessions} remembers which server each subscription is about.</li>
  *   <li>SEND needs an authenticated session.</li>
  * </ul>
  * Throwing here makes Spring answer with a STOMP ERROR frame.
@@ -37,10 +36,10 @@ public class StompAuthInterceptor implements ChannelInterceptor {
 
     private static final String BEARER_PREFIX = "Bearer ";
 
-    private final JwtService jwtService;
-    private final UserRepository users;
+    private final AccessTokenAuthenticator authenticator;
     private final ChannelRepository channels;
     private final MembershipRepository memberships;
+    private final LiveSessions live;
 
     @Override
     public Message<?> preSend(Message<?> message, MessageChannel channel) {
@@ -49,13 +48,21 @@ public class StompAuthInterceptor implements ChannelInterceptor {
             return message;
         }
         switch (accessor.getCommand()) {
-            case CONNECT -> accessor.setUser(authenticate(accessor.getFirstNativeHeader("Authorization")));
+            case CONNECT -> {
+                var principal = authenticate(accessor.getFirstNativeHeader("Authorization"));
+                accessor.setUser(principal);
+                StompUsers.user(principal).ifPresent(user -> live.authenticated(accessor.getSessionId(), user));
+            }
             case SUBSCRIBE -> {
                 UUID userId = requireUser(accessor.getUser());
-                if (!maySubscribe(accessor.getDestination(), userId)) {
-                    throw new MessageDeliveryException("cannot subscribe to " + accessor.getDestination());
-                }
+                String destination = accessor.getDestination();
+                if (Topics.userId(destination).filter(userId::equals).isPresent()) return message;
+                UUID serverId = serverOf(destination)
+                        .filter(id -> memberships.existsByServerIdAndUserId(id, userId))
+                        .orElseThrow(() -> new MessageDeliveryException("cannot subscribe to " + destination));
+                live.subscribed(accessor.getSessionId(), accessor.getSubscriptionId(), serverId);
             }
+            case UNSUBSCRIBE -> live.unsubscribed(accessor.getSessionId(), accessor.getSubscriptionId());
             case SEND -> requireUser(accessor.getUser());
             default -> {
             }
@@ -63,24 +70,19 @@ public class StompAuthInterceptor implements ChannelInterceptor {
         return message;
     }
 
-    private Principal authenticate(String header) {
+    private UsernamePasswordAuthenticationToken authenticate(String header) {
         if (header == null || !header.startsWith(BEARER_PREFIX)) {
             throw new MessageDeliveryException("missing bearer token");
         }
-        try {
-            UUID userId = jwtService.extractUserId(header.substring(BEARER_PREFIX.length()).trim());
-            AuthUser user = users.findById(userId).map(AuthUser::from)
-                    .orElseThrow(() -> new MessageDeliveryException("unknown user"));
-            return UsernamePasswordAuthenticationToken.authenticated(user, null, user.getAuthorities());
-        } catch (JwtException | IllegalArgumentException e) {
-            throw new MessageDeliveryException("invalid bearer token");
-        }
+        AuthUser user = authenticator.authenticate(header.substring(BEARER_PREFIX.length()).trim())
+                .orElseThrow(() -> new MessageDeliveryException("invalid bearer token"));
+        return UsernamePasswordAuthenticationToken.authenticated(user, null, user.getAuthorities());
     }
 
-    private boolean maySubscribe(String destination, UUID userId) {
-        Optional<UUID> serverId = Topics.serverId(destination)
+    /** The server a server or channel topic belongs to. */
+    private Optional<UUID> serverOf(String destination) {
+        return Topics.serverId(destination)
                 .or(() -> Topics.channelId(destination).flatMap(channels::findServerIdById));
-        return serverId.map(id -> memberships.existsByServerIdAndUserId(id, userId)).orElse(false);
     }
 
     private static UUID requireUser(Principal principal) {

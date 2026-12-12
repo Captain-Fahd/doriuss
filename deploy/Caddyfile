@@ -1,0 +1,21 @@
+# HTTPS in front of the backend. Caddy gets and renews the certificate for $DOMAIN by itself
+# (the domain's DNS must point at this server, and ports 80 and 443 must be open).
+{$DOMAIN} {
+	encode zstd gzip
+
+	# The API takes small JSON bodies only.
+	request_body {
+		max_size 1MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	# REST and the /ws WebSocket alike. Caddy sets X-Forwarded-For to the real client address,
+	# ignoring any the client sent.
+	reverse_proxy app:8000
+}

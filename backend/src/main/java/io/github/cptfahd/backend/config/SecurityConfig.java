@@ -1,8 +1,9 @@
 package io.github.cptfahd.backend.config;
 
+import io.github.cptfahd.backend.auth.AccessTokenAuthenticator;
 import io.github.cptfahd.backend.auth.JwtAuthenticationFilter;
-import io.github.cptfahd.backend.auth.JwtService;
-import io.github.cptfahd.backend.auth.UserRepository;
+import io.github.cptfahd.backend.ratelimit.RateLimitFilter;
+import io.github.cptfahd.backend.ratelimit.RateLimiter;
 import io.github.cptfahd.backend.voice.LiveKitWebhookController;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -34,8 +35,8 @@ import java.util.List;
 public class SecurityConfig {
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http, JwtService jwtService,
-                                                   UserRepository userRepository) throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, AccessTokenAuthenticator authenticator,
+                                                   RateLimiter rateLimiter) throws Exception {
         // Stateless sessions (token-based authentication)
         // Disable CSRF (cross site request forgery): we use Bearer headers, not cookies
         http
@@ -46,6 +47,8 @@ public class SecurityConfig {
                 .formLogin(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(c -> c
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll() // CORS preflight
+                        // login, register, refresh, logout, password reset; logout and refresh are proven
+                        // by the refresh token in the body
                         .requestMatchers("/api/v1/auth/**").permitAll()
                         .requestMatchers("/error").permitAll()
                         // WebSocket handshake; the STOMP CONNECT frame carries the token (StompAuthInterceptor)
@@ -59,8 +62,10 @@ public class SecurityConfig {
                         .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED))
                 )
                 // Bearer token -> SecurityContext, before Spring's own username/password handling
-                .addFilterBefore(new JwtAuthenticationFilter(jwtService, userRepository),
-                        UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(new JwtAuthenticationFilter(authenticator),
+                        UsernamePasswordAuthenticationFilter.class)
+                // Per-IP limits first, so floods are turned away before any token or database work
+                .addFilterBefore(new RateLimitFilter(rateLimiter), JwtAuthenticationFilter.class);
         return http.build();
     }
 
@@ -79,9 +84,9 @@ public class SecurityConfig {
 
     @Bean
     public CorsConfigurationSource corsConfigurationSource(
-            @Value("${app.cors.allowed-origins:http://localhost:3000}") List<String> allowedOrigins) {
+            @Value("${app.cors.allowed-origins:}") List<String> allowedOrigins) {
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOrigins(allowedOrigins);
+        config.setAllowedOrigins(allowedOrigins.stream().filter(o -> !o.isBlank()).toList());
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("Authorization", "Content-Type"));
         config.setMaxAge(3600L);

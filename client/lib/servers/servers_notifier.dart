@@ -53,6 +53,10 @@ class ServersNotifier extends AsyncNotifier<List<Server>> {
     _replace(await _repo.resetInvite(serverId));
   }
 
+  Future<void> transferOwnership(String serverId, String userId) async {
+    _replace(await _repo.transferOwnership(serverId, userId));
+  }
+
   Future<void> leave(String serverId) async {
     await _repo.leave(serverId);
     _update((list) => list.where((s) => s.id != serverId).toList());
@@ -83,12 +87,26 @@ final membersProvider = FutureProvider.autoDispose.family<List<Member>, String>(
   (ref, serverId) => ref.watch(serverRepositoryProvider).members(serverId),
 );
 
-/// Whether the signed-in user may rename the server and manage its channels.
+/// The signed-in user's role in a server, or null if they aren't in it.
 ///
-/// Only the owner can be a manager until roles can be assigned, so this reads
-/// ownerId rather than waiting on the members request.
-final canManageServerProvider = Provider.family<bool, String>((ref, serverId) {
+/// Read from the member list (refetched on members.changed, so promotions show up live); until
+/// that has loaded, the owner is known from the server itself and everyone else counts as a member.
+final myRoleProvider = Provider.family<MemberRole?, String>((ref, serverId) {
   final server = ref.watch(serverProvider(serverId));
   final userId = ref.watch(currentUserProvider)?.id;
-  return server != null && server.ownerId == userId;
+  if (server == null || userId == null) return null;
+  final members = ref.watch(membersProvider(serverId)).value;
+  final mine = members?.where((m) => m.userId == userId).firstOrNull;
+  if (mine != null) return mine.role;
+  return server.ownerId == userId ? MemberRole.owner : MemberRole.member;
 });
+
+/// Whether the signed-in user may rename the server, manage its channels and remove members.
+final canManageServerProvider = Provider.family<bool, String>(
+  (ref, serverId) => ref.watch(myRoleProvider(serverId))?.canManageServer ?? false,
+);
+
+/// Owner-only actions: deleting the server, changing roles, handing it over.
+final isOwnerProvider = Provider.family<bool, String>(
+  (ref, serverId) => ref.watch(myRoleProvider(serverId)) == MemberRole.owner,
+);

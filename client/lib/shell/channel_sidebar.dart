@@ -11,7 +11,9 @@ import '../core/brand.dart';
 import '../core/error_text.dart';
 import '../core/theme.dart';
 import '../servers/servers_notifier.dart';
+import 'account_dialog.dart';
 import 'dialogs.dart';
+import 'member_list.dart';
 
 /// The channel to show when the URL names none (or one that no longer exists):
 /// the first text channel, else the first channel.
@@ -37,11 +39,12 @@ class ChannelSidebar extends ConsumerWidget {
     final server = ref.watch(serverProvider(serverId));
     final channels = ref.watch(channelsProvider(serverId));
     final canManage = ref.watch(canManageServerProvider(serverId));
+    final isOwner = ref.watch(isOwnerProvider(serverId));
 
     return _SidebarFrame(
       header: server == null
           ? const SizedBox.shrink()
-          : _ServerMenu(serverId: serverId, name: server.name, canManage: canManage),
+          : _ServerMenu(serverId: serverId, name: server.name, canManage: canManage, isOwner: isOwner),
       body: switch (channels) {
         AsyncData(:final value) => _ChannelList(
           serverId: serverId,
@@ -117,20 +120,23 @@ class _SidebarFrame extends StatelessWidget {
   }
 }
 
-enum _ServerAction { invite, rename, delete, leave }
+enum _ServerAction { invite, members, rename, delete, leave }
 
 class _ServerMenu extends ConsumerWidget {
-  const _ServerMenu({required this.serverId, required this.name, required this.canManage});
+  const _ServerMenu({required this.serverId, required this.name, required this.canManage, required this.isOwner});
 
   final String serverId;
   final String name;
   final bool canManage;
+  final bool isOwner;
 
   Future<void> _run(BuildContext context, WidgetRef ref, _ServerAction action) async {
     final servers = ref.read(serversProvider.notifier);
     switch (action) {
       case _ServerAction.invite:
         await showInviteDialog(context, serverId);
+      case _ServerAction.members:
+        await showMembersDialog(context, serverId);
       case _ServerAction.rename:
         await showRenameDialog(
           context,
@@ -193,8 +199,10 @@ class _ServerMenu extends ConsumerWidget {
       onSelected: (a) => _run(context, ref, a),
       itemBuilder: (_) => [
         item(_ServerAction.invite, LucideIcons.userPlus, 'Invite people'),
+        item(_ServerAction.members, LucideIcons.users, 'Members'),
         if (canManage) item(_ServerAction.rename, LucideIcons.pencil, 'Rename server'),
-        if (canManage)
+        // Only the owner can delete; everyone else, admins included, can leave.
+        if (isOwner)
           item(_ServerAction.delete, LucideIcons.trash2, 'Delete server', danger: true)
         else
           item(_ServerAction.leave, LucideIcons.logOut, 'Leave server', danger: true),
@@ -416,6 +424,11 @@ class _UserPanel extends ConsumerWidget {
                 ),
               ],
             ),
+          ),
+          IconButton(
+            tooltip: 'Account',
+            icon: const Icon(LucideIcons.settings),
+            onPressed: () => showAccountDialog(context),
           ),
           IconButton(
             tooltip: 'Log out',

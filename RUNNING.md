@@ -1,6 +1,8 @@
 # Running Doriuss on Linux
 
-This starts the backend (Spring Boot, PostgreSQL, Redis and a local LiveKit media server for voice) in Docker and runs the Flutter desktop client against it. Run commands from the repo root unless a step says otherwise.
+For putting it on the internet for friends, see `DEPLOY.md`. This guide is for development on your own machine.
+
+This starts the backend (Spring Boot, PostgreSQL, Redis, a local LiveKit media server for voice, and Mailpit to catch emails) in Docker and runs the Flutter desktop client against it. Run commands from the repo root unless a step says otherwise.
 
 ## 1. Prerequisites
 
@@ -71,6 +73,7 @@ The first build takes a few minutes. This starts:
 - the API on **http://localhost:8000**
 - PostgreSQL on **localhost:5433** (the host port; inside Compose it's 5432)
 - Redis on **localhost:6380** (presence, typing, who's in voice, and passing live events between backend instances)
+- Mailpit's inbox on **http://localhost:8025**: password reset emails land here, and nothing is really sent
 - LiveKit on **localhost:7880** (WebSocket), **7881/tcp** and **7882/udp** (media). The client talks to it directly; LiveKit tells the backend who joined and left through webhooks to `http://app:8000`, so voice rosters only work when the backend runs in Compose too
 
 Live updates use a WebSocket at `/ws` on the same port as the API.
@@ -123,6 +126,12 @@ On NixOS, launch the bundle from inside `nix-shell` so it can find `libsecret` a
 5. Open the `General` voice channel and choose **Join voice**. The bar above your name keeps **Mute** and **Leave voice** on every screen. In a call, click someone's tile to change how loud they are for you.
 6. In a call, the camera button turns your camera on and the screen button shares a window or a screen. On Wayland your desktop asks what to share; elsewhere Doriuss shows a picker. Someone else's shared screen fills the view; click any video to make it big, or **Show everyone** for the grid. Calls are end-to-end encrypted: LiveKit only relays sound and video it can't read.
 
+7. **Account** (the gear next to your name) lists your signed-in devices; sign out any of them, or all but this one, and change your password there (that signs out your other devices too).
+8. Logged out and forgot the password? **Forgot password?** on the login screen emails a code. In development, read it at http://localhost:8025.
+9. In the member list (or **Members** in the server menu), the owner can make someone an admin, hand the server over, or remove someone; admins can remove plain members. Someone removed sees a notice and drops out of the server, and out of any call in it.
+
+You stay signed in for 30 days after you last used the app. The access token it sends lasts 15 minutes and renews itself, so a device you sign out elsewhere is cut off within moments.
+
 To see messages, typing and online dots arrive live, you need a second account somewhere else. Two copies of the client on the same machine share one keyring entry, so they end up signed in as the same person. Either run the second client on another computer (with `--dart-define=API_BASE_URL=http://<this machine's IP>:8000`), or act as the second user from `backend/requests.http` or `curl`. Messages sent that way appear in the open client straight away.
 
 Voice from another computer needs LiveKit to advertise an address it can reach: in `.env` set `LIVEKIT_NODE_IP=<this machine's LAN IP>` and `LIVEKIT_URL=ws://<that IP>:7880`, then `docker compose up -d`.
@@ -163,6 +172,10 @@ cd client && flutter test
 | Login works but isn't remembered after restart | No keyring service is running in your session. |
 | "Live updates paused, reconnecting" stays up | The WebSocket can't reach `/ws`: the backend is down or restarting, or `API_BASE_URL` is wrong. It retries every few seconds. |
 | Backend run with `./mvnw spring-boot:run` fails on Redis | Start it with `docker compose up -d db redis` and set `REDIS_PORT=6380`. |
+| "Too many attempts" / HTTP 429 | Rate limits (e.g. 10 logins a minute per address). Wait for the time in `Retry-After`. In development you can turn them off with `RATE_LIMIT_ENABLED=false` in `.env`. |
+| Signed out with "You were signed out" | Your session ended: signed out from another device, a password change or reset, or 30 days unused. Log in again. |
+| Password reset says the server can't send email | `MAIL_HOST` is empty. Compose sets it to Mailpit; for the backend outside Compose, set `MAIL_HOST=localhost MAIL_PORT=1025 MAIL_SMTP_AUTH=false MAIL_STARTTLS=false` and publish Mailpit's port 1025. |
+| Everyone signed out after an update | Sessions changed in Phase 6: tokens from older versions aren't accepted. Log in once again. |
 | "Couldn't join voice. Voice isn't set up on this server" | `LIVEKIT_API_SECRET` is empty in `.env`. Set it (32+ bytes) and `docker compose up -d`. |
 | Joining voice spins, then fails | The client can't reach LiveKit at `LIVEKIT_URL` (default `ws://localhost:7880`), or UDP 7882 and TCP 7881 are blocked. `curl localhost:7880` should answer `OK`. |
 | Screen share does nothing, or fails, on Linux (Wayland) | Sharing goes through the desktop portal and PipeWire. `xdg-desktop-portal` plus your desktop's backend (`-gnome`, `-kde` or `-wlr`) must be running, and PipeWire on the library path (on NixOS, run inside `client/shell.nix`). |

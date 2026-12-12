@@ -176,7 +176,7 @@ class VoiceTest extends RealtimeIntegrationTest {
     }
 
     private UUID userId(String token) {
-        return jwtService.extractUserId(token);
+        return jwtService.parseAccessToken(token).userId();
     }
 
     private static String participantEvent(String event, String room, String identity, String sid) {

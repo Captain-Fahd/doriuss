@@ -11,12 +11,14 @@ import java.util.regex.Pattern;
  *   <li>{@code /topic/channels/{id}}: message.created, message.updated, message.deleted, typing</li>
  *   <li>{@code /topic/servers/{id}}: presence, channels.changed, members.changed, server.updated, server.deleted,
  *       voice.changed, voice.key.rotated</li>
+ *   <li>{@code /topic/users/{id}}: events for one user only, e.g. server.removed. Only that user may subscribe.</li>
  * </ul>
  */
 public final class Topics {
 
     private static final Pattern CHANNEL = Pattern.compile("^/topic/channels/([0-9a-fA-F-]{36})$");
     private static final Pattern SERVER = Pattern.compile("^/topic/servers/([0-9a-fA-F-]{36})$");
+    private static final Pattern USER = Pattern.compile("^/topic/users/([0-9a-fA-F-]{36})$");
 
     private Topics() {
     }
@@ -27,6 +29,14 @@ public final class Topics {
 
     public static String server(UUID serverId) {
         return "/topic/servers/" + serverId;
+    }
+
+    public static String user(UUID userId) {
+        return "/topic/users/" + userId;
+    }
+
+    static Optional<UUID> userId(String destination) {
+        return match(USER, destination);
     }
 
     static Optional<UUID> channelId(String destination) {

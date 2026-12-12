@@ -9,7 +9,8 @@ String describeError(Object error) {
     final MapEntry(:key, :value) = error.fieldErrors.entries.first;
     final sentence = switch (key) {
       'permission' || 'membership' => value,
-      _ => '$key $value',
+      // "currentPassword" -> "current password"
+      _ => '${key.replaceAllMapped(RegExp('[A-Z]'), (m) => ' ${m[0]!.toLowerCase()}')} $value',
     };
     return '${sentence[0].toUpperCase()}${sentence.substring(1)}.';
   }

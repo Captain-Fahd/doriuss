@@ -42,6 +42,18 @@ class ServerRepository {
     return online is List ? online.whereType<String>().toSet() : <String>{};
   }
 
+  /// Makes a member an admin ([MemberRole.admin]) or a plain member again. Owner only.
+  Future<void> setRole(String serverId, String userId, MemberRole role) =>
+      _api.patch('/api/v1/servers/$serverId/members/$userId', {'role': role.name.toUpperCase()});
+
+  /// Removes someone: the owner may remove anyone else, an admin only plain members.
+  Future<void> removeMember(String serverId, String userId) =>
+      _api.delete('/api/v1/servers/$serverId/members/$userId');
+
+  /// Hands the server over; the old owner becomes an admin.
+  Future<Server> transferOwnership(String serverId, String userId) async =>
+      Server.fromJson(await _api.put('/api/v1/servers/$serverId/owner', {'userId': userId}));
+
   /// New invite code; the old one stops working.
   Future<Server> resetInvite(String serverId) async =>
       Server.fromJson(await _api.post('/api/v1/servers/$serverId/invite'));

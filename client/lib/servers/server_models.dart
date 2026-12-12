@@ -51,6 +51,15 @@ enum MemberRole {
   static MemberRole fromJson(String value) => MemberRole.values.byName(value.toLowerCase());
 
   bool get canManageServer => this != member;
+
+  /// The owner may remove anyone else; an admin only plain members (mirrors the backend).
+  bool canRemove(MemberRole target) => switch (this) {
+        owner => target != owner,
+        admin => target == member,
+        member => false,
+      };
+
+  String get label => switch (this) { owner => 'Owner', admin => 'Admin', member => 'Member' };
 }
 
 class Member {

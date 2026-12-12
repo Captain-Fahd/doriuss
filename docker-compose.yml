@@ -13,6 +13,17 @@ services:
       LIVEKIT_URL: ${LIVEKIT_URL:-ws://localhost:7880}
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+      # The backend reaches LiveKit's server API inside Compose (to end calls for removed members).
+      LIVEKIT_API_URL: ${LIVEKIT_API_URL:-http://livekit:7880}
+      # Password reset emails go to Mailpit, which keeps them: read them at http://localhost:8025.
+      MAIL_HOST: ${MAIL_HOST:-mailpit}
+      MAIL_PORT: ${MAIL_PORT:-1025}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_SMTP_AUTH: ${MAIL_SMTP_AUTH:-false}
+      MAIL_STARTTLS: ${MAIL_STARTTLS:-false}
+      MAIL_FROM: ${MAIL_FROM:-doriuss@localhost}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
     depends_on:
       db:
         condition: service_healthy
@@ -61,6 +72,12 @@ services:
       - "7880:7880"     # signalling (WebSocket) and the HTTP API
       - "7881:7881"     # media over TCP, the fallback
       - "7882:7882/udp" # media over UDP
+
+  # Catches every email the backend sends (password reset codes), for development. Nothing leaves the machine.
+  mailpit:
+    image: axllent/mailpit:v1.29
+    ports:
+      - "127.0.0.1:8025:8025" # web inbox, this machine only
 
 volumes:
   postgres_data:

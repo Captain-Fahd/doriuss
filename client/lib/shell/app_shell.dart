@@ -1,6 +1,7 @@
 import '../voice/voice_notifier.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../channels/channel_view.dart';
 import '../core/theme.dart';
@@ -32,6 +33,12 @@ class AppShell extends ConsumerWidget {
     ref.watch(serverLiveUpdatesProvider);
     ref.listen(voiceEndedProvider, (_, reason) {
       if (reason != null) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(reason)));
+    });
+    ref.listen(serverRemovalProvider, (_, removal) {
+      if (removal == null) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('You were removed from ${removal.serverName}.')));
+      if (removal.serverId == this.serverId) GoRouter.of(context).go('/home');
     });
     final serverId = this.serverId;
     final sidebar = serverId == null ? const HomeSidebar() : ChannelSidebar(serverId: serverId, channelId: channelId);
