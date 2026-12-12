@@ -2,6 +2,8 @@ package io.github.cptfahd.backend.auth;
 
 import io.github.cptfahd.backend.auth.dto.AuthResponse;
 import io.github.cptfahd.backend.auth.dto.LoginRequest;
+import io.github.cptfahd.backend.auth.dto.PasswordResetConfirmRequest;
+import io.github.cptfahd.backend.auth.dto.PasswordResetRequest;
 import io.github.cptfahd.backend.auth.dto.RefreshRequest;
 import io.github.cptfahd.backend.auth.dto.RegisterRequest;
 import io.github.cptfahd.backend.auth.dto.TokenResponse;
@@ -19,6 +21,7 @@ public class AuthController {
 
     private final AuthService authService;
     private final SessionService sessionService;
+    private final PasswordResetService passwordResetService;
 
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
@@ -43,5 +46,19 @@ public class AuthController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void logout(@Valid @RequestBody RefreshRequest request) {
         sessionService.logout(request.refreshToken());
+    }
+
+    /** Emails a reset code if the address has an account. Always 202, so it can't reveal which do. */
+    @PostMapping("/password-reset")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public void requestPasswordReset(@Valid @RequestBody PasswordResetRequest request) {
+        passwordResetService.request(request.email());
+    }
+
+    /** Sets a new password with the emailed code; every device is signed out. */
+    @PostMapping("/password-reset/confirm")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void confirmPasswordReset(@Valid @RequestBody PasswordResetConfirmRequest request) {
+        passwordResetService.confirm(request.code(), request.newPassword());
     }
 }

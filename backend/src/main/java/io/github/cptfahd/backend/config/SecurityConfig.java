@@ -2,6 +2,8 @@ package io.github.cptfahd.backend.config;
 
 import io.github.cptfahd.backend.auth.AccessTokenAuthenticator;
 import io.github.cptfahd.backend.auth.JwtAuthenticationFilter;
+import io.github.cptfahd.backend.ratelimit.RateLimitFilter;
+import io.github.cptfahd.backend.ratelimit.RateLimiter;
 import io.github.cptfahd.backend.voice.LiveKitWebhookController;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -33,8 +35,8 @@ import java.util.List;
 public class SecurityConfig {
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http, AccessTokenAuthenticator authenticator)
-            throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, AccessTokenAuthenticator authenticator,
+                                                   RateLimiter rateLimiter) throws Exception {
         // Stateless sessions (token-based authentication)
         // Disable CSRF (cross site request forgery): we use Bearer headers, not cookies
         http
@@ -45,6 +47,8 @@ public class SecurityConfig {
                 .formLogin(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(c -> c
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll() // CORS preflight
+                        // login, register, refresh, logout, password reset; logout and refresh are proven
+                        // by the refresh token in the body
                         .requestMatchers("/api/v1/auth/**").permitAll()
                         .requestMatchers("/error").permitAll()
                         // WebSocket handshake; the STOMP CONNECT frame carries the token (StompAuthInterceptor)
@@ -59,7 +63,9 @@ public class SecurityConfig {
                 )
                 // Bearer token -> SecurityContext, before Spring's own username/password handling
                 .addFilterBefore(new JwtAuthenticationFilter(authenticator),
-                        UsernamePasswordAuthenticationFilter.class);
+                        UsernamePasswordAuthenticationFilter.class)
+                // Per-IP limits first, so floods are turned away before any token or database work
+                .addFilterBefore(new RateLimitFilter(rateLimiter), JwtAuthenticationFilter.class);
         return http.build();
     }
 

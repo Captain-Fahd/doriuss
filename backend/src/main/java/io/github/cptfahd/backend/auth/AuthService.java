@@ -6,6 +6,7 @@ import io.github.cptfahd.backend.auth.dto.LoginRequest;
 import io.github.cptfahd.backend.auth.dto.RegisterRequest;
 import io.github.cptfahd.backend.auth.dto.UserResponse;
 import io.github.cptfahd.backend.common.ApiException;
+import io.github.cptfahd.backend.ratelimit.RateLimiter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -14,6 +15,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -21,10 +23,14 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class AuthService {
 
+    /** On top of the per-IP limit: slows guessing one account's password from many addresses. */
+    private static final RateLimiter.Limit LOGINS_PER_ACCOUNT = new RateLimiter.Limit("login-email", 20, Duration.ofMinutes(15));
+
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
     private final SessionService sessions;
+    private final RateLimiter rateLimiter;
 
     @Transactional
     public UserResponse register(RegisterRequest request) {
@@ -61,6 +67,7 @@ public class AuthService {
      */
     @Transactional
     public AuthResponse login(LoginRequest request, String ip) {
+        rateLimiter.check(LOGINS_PER_ACCOUNT, request.email().trim().toLowerCase(Locale.ROOT));
         var authentication = authenticationManager.authenticate(
                 UsernamePasswordAuthenticationToken.unauthenticated(request.email(), request.password()));
         AuthUser user = (AuthUser) authentication.getPrincipal();
