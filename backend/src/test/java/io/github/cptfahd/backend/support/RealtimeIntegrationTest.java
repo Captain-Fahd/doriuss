@@ -92,6 +92,11 @@ public abstract class RealtimeIntegrationTest extends ApiIntegrationTest {
             }
         }
 
+        /** Forgets whatever has arrived so far. */
+        public void clear() {
+            events.clear();
+        }
+
         /** Asserts nothing arrives for a short while. */
         public void expectNothing() throws InterruptedException {
             assertThat(events.poll(500, TimeUnit.MILLISECONDS)).isNull();

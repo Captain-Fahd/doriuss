@@ -80,6 +80,27 @@ public class LiveKitTokens {
     }
 
     /**
+     * A one-minute token for LiveKit's server API, allowed to manage {@code room}: remove participants
+     * ({@code roomAdmin}) and delete it ({@code roomCreate}).
+     */
+    public String serverApiToken(String room) {
+        requireConfigured();
+        Instant now = clock.instant();
+        return Jwts.builder()
+                .issuer(properties.apiKey())
+                .id(UUID.randomUUID().toString())
+                .claim("video", Map.of("room", room, "roomAdmin", true, "roomCreate", true))
+                .notBefore(Date.from(now))
+                .expiration(Date.from(now.plusSeconds(60)))
+                .signWith(key, Jwts.SIG.HS256)
+                .compact();
+    }
+
+    public boolean configured() {
+        return key != null;
+    }
+
+    /**
      * Checks a webhook's {@code Authorization} header: an unexpired token signed with our secret, issued for
      * our key, whose {@code sha256} claim is the base64 SHA-256 of the exact body.
      *

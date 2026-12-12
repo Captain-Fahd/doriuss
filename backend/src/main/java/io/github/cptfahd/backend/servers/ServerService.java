@@ -95,6 +95,73 @@ public class ServerService {
         return memberships.findAllWithUserByServerId(serverId).stream().map(MemberResponse::from).toList();
     }
 
+    /** Makes a member an admin, or an admin a member. Owner only. */
+    public MemberResponse setRole(UUID serverId, UUID ownerId, UUID userId, MemberRole role) {
+        requireOwner(serverId, ownerId, "only the owner can change roles");
+        if (role == MemberRole.OWNER) {
+            throw ApiException.badRequest("role", "can't be OWNER; transfer ownership instead");
+        }
+        Membership target = requireTarget(serverId, userId);
+        if (target.getRole() == MemberRole.OWNER) {
+            throw ApiException.conflict("role", "the owner's role can't be changed");
+        }
+        if (target.getRole() != role) {
+            target.setRole(role);
+            events.publishEvent(new ServerChangedEvent(serverId, ServerChangedEvent.Kind.MEMBERS));
+        }
+        return MemberResponse.from(target);
+    }
+
+    /**
+     * Removes someone from the server: the owner may remove anyone else, an admin only plain members.
+     * They lose its live updates and calls at once, and the call key is replaced (as when someone leaves).
+     * An invite lets them back in, so reset the code too if that matters.
+     */
+    public void removeMember(UUID serverId, UUID actorId, UUID userId) {
+        Membership actor = access.requireMember(serverId, actorId, "server");
+        if (actorId.equals(userId)) {
+            throw ApiException.badRequest("member", "can't remove yourself; leave the server instead");
+        }
+        Membership target = requireTarget(serverId, userId);
+        if (!actor.getRole().canRemove(target.getRole())) {
+            throw ApiException.forbidden(actor.getRole() == MemberRole.ADMIN
+                    ? "admins can only remove members"
+                    : "only the owner or an admin can remove members");
+        }
+        memberships.delete(target);
+        events.publishEvent(new MemberLeftEvent(serverId, userId));
+        events.publishEvent(new MemberRemovedEvent(serverId, userId));
+        events.publishEvent(new ServerChangedEvent(serverId, ServerChangedEvent.Kind.MEMBERS));
+    }
+
+    /** Hands the server to another member, who becomes OWNER; the old owner stays on as ADMIN. */
+    public ServerResponse transferOwnership(UUID serverId, UUID ownerId, UUID userId) {
+        Membership owner = requireOwner(serverId, ownerId, "only the owner can transfer ownership");
+        if (ownerId.equals(userId)) {
+            throw ApiException.badRequest("userId", "already owns the server");
+        }
+        Membership target = requireTarget(serverId, userId);
+        owner.setRole(MemberRole.ADMIN);
+        target.setRole(MemberRole.OWNER);
+        Server server = owner.getServer();
+        server.setOwner(target.getUser());
+        events.publishEvent(new ServerChangedEvent(serverId, ServerChangedEvent.Kind.MEMBERS));
+        events.publishEvent(new ServerChangedEvent(serverId, ServerChangedEvent.Kind.SERVER_UPDATED));
+        return ServerResponse.from(server);
+    }
+
+    private Membership requireOwner(UUID serverId, UUID userId, String message) {
+        Membership membership = access.requireMember(serverId, userId, "server");
+        if (membership.getRole() != MemberRole.OWNER) throw ApiException.forbidden(message);
+        return membership;
+    }
+
+    /** The member an action is about; 404 {@code {"member": ...}} if they aren't one. */
+    private Membership requireTarget(UUID serverId, UUID userId) {
+        return memberships.findByServerIdAndUserId(serverId, userId)
+                .orElseThrow(() -> ApiException.notFound("member"));
+    }
+
     /** Replaces the invite code; the old one stops working. */
     public ServerResponse resetInvite(UUID serverId, UUID userId) {
         Server server = access.requireManager(serverId, userId, "server").getServer();

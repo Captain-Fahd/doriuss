@@ -2,6 +2,8 @@ package io.github.cptfahd.backend.servers;
 
 import io.github.cptfahd.backend.auth.AuthUser;
 import io.github.cptfahd.backend.servers.dto.MemberResponse;
+import io.github.cptfahd.backend.servers.dto.OwnerRequest;
+import io.github.cptfahd.backend.servers.dto.RoleRequest;
 import io.github.cptfahd.backend.servers.dto.ServerRequest;
 import io.github.cptfahd.backend.servers.dto.ServerResponse;
 import jakarta.validation.Valid;
@@ -59,6 +61,28 @@ public class ServerController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void leave(@AuthenticationPrincipal AuthUser user, @PathVariable UUID serverId) {
         serverService.leave(serverId, user.id());
+    }
+
+    /** Make someone an admin or a member again. Owner only. */
+    @PatchMapping("/{serverId}/members/{userId}")
+    public MemberResponse setRole(@AuthenticationPrincipal AuthUser user, @PathVariable UUID serverId,
+                                  @PathVariable UUID userId, @Valid @RequestBody RoleRequest request) {
+        return serverService.setRole(serverId, user.id(), userId, request.role());
+    }
+
+    /** Remove someone from the server. ("me" is matched by {@link #leave} first.) */
+    @DeleteMapping("/{serverId}/members/{userId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void removeMember(@AuthenticationPrincipal AuthUser user, @PathVariable UUID serverId,
+                             @PathVariable UUID userId) {
+        serverService.removeMember(serverId, user.id(), userId);
+    }
+
+    /** Hand the server to another member. Owner only; the old owner becomes an admin. */
+    @PutMapping("/{serverId}/owner")
+    public ServerResponse transferOwnership(@AuthenticationPrincipal AuthUser user, @PathVariable UUID serverId,
+                                            @Valid @RequestBody OwnerRequest request) {
+        return serverService.transferOwnership(serverId, user.id(), request.userId());
     }
 
     /** Issue a new invite code, invalidating the old one. */
