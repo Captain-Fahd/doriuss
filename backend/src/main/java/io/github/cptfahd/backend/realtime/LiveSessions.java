@@ -3,7 +3,7 @@ package io.github.cptfahd.backend.realtime;
 import io.github.cptfahd.backend.auth.AuthUser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.context.annotation.Lazy;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
 import org.springframework.messaging.simp.SimpMessageType;
 import org.springframework.messaging.simp.broker.SimpleBrokerMessageHandler;
@@ -39,10 +39,11 @@ public class LiveSessions implements WebSocketHandlerDecoratorFactory {
     /** Closes a revoked device's connection; the client then refreshes, fails, and signs out. */
     static final CloseStatus REVOKED = CloseStatus.POLICY_VIOLATION.withReason("session revoked");
 
-    private final SimpleBrokerMessageHandler broker;
+    /** Looked up when needed: the broker is built after the WebSocket config that uses this class. */
+    private final ObjectProvider<SimpleBrokerMessageHandler> broker;
     private final Map<String, Connection> connections = new ConcurrentHashMap<>();
 
-    public LiveSessions(@Lazy SimpleBrokerMessageHandler broker) {
+    public LiveSessions(ObjectProvider<SimpleBrokerMessageHandler> broker) {
         this.broker = broker;
     }
 
@@ -117,7 +118,7 @@ public class LiveSessions implements WebSocketHandlerDecoratorFactory {
                 SimpMessageHeaderAccessor headers = SimpMessageHeaderAccessor.create(SimpMessageType.UNSUBSCRIBE);
                 headers.setSessionId(entry.getKey());
                 headers.setSubscriptionId(sub.getKey());
-                broker.getSubscriptionRegistry()
+                broker.getObject().getSubscriptionRegistry()
                         .unregisterSubscription(MessageBuilder.createMessage(new byte[0], headers.getMessageHeaders()));
                 return true;
             });
