@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:client/core/token_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -11,7 +12,12 @@ export 'fake_voice_engine.dart';
 /// A tiny in-memory imitation of the backend, for client tests.
 class FakeBackend {
   final users = <String, Map<String, String>>{}; // email -> user
-  final tokens = <String, String>{}; // token -> email
+  final tokens = <String, String>{}; // access token -> email
+  /// Signed-in devices: refresh token -> (email, access token, device name, session id).
+  final sessions = <String, ({String email, String access, String device, String id})>{};
+  /// The last password reset code emailed to each address.
+  final resetCodes = <String, String>{};
+  int refreshCount = 0;
   final servers = <String, Map<String, Object?>>{}; // id -> server JSON
   final members = <String, List<(String userId, String role)>>{}; // serverId -> members in join order
   final channels = <String, List<Map<String, Object?>>>{}; // serverId -> channel JSON in order
@@ -82,9 +88,67 @@ class FakeBackend {
         if (user == null || user['password'] != body['password']) {
           return _json(401, {'errors': {'credentials': 'invalid email or password'}});
         }
-        final token = 'token-${tokens.length + 1}';
-        tokens[token] = user['email']!;
-        return _json(200, {'token': token, ..._public(user)});
+        final pair = _startSession(user['email']!, body['deviceName'] as String? ?? 'Unknown device');
+        return _json(200, {'accessToken': pair.access, 'refreshToken': pair.refresh, 'expiresIn': 900, ..._public(user)});
+      case ('POST', '/api/v1/auth/refresh'):
+        refreshCount++;
+        final session = sessions.remove(body['refreshToken']);
+        if (session == null) return _json(401, {'errors': {'session': 'has ended; log in again'}});
+        tokens.remove(session.access);
+        final access = 'token-${++_ids}';
+        final refresh = 'refresh-${++_ids}';
+        tokens[access] = session.email;
+        sessions[refresh] = (email: session.email, access: access, device: session.device, id: session.id);
+        return _json(200, {'accessToken': access, 'refreshToken': refresh, 'expiresIn': 900});
+      case ('POST', '/api/v1/auth/logout'):
+        final session = sessions.remove(body['refreshToken']);
+        if (session != null) tokens.remove(session.access);
+        return http.Response('', 204);
+      case ('POST', '/api/v1/auth/password-reset'):
+        final mail = (body['email'] as String).trim().toLowerCase();
+        if (users.containsKey(mail)) resetCodes[mail] = 'ABCD-EFGH-${++_ids}'.padRight(14, 'J');
+        return http.Response('', 202);
+      case ('POST', '/api/v1/auth/password-reset/confirm'):
+        final code = (body['code'] as String).trim().toUpperCase();
+        final mail = resetCodes.entries.where((e) => e.value == code).firstOrNull?.key;
+        if (mail == null) return _json(400, {'errors': {'code': 'is wrong or has expired'}});
+        resetCodes.remove(mail);
+        users[mail]!['password'] = body['newPassword'] as String;
+        _endSessions(mail, keepAccess: null);
+        return http.Response('', 204);
+      case ('PUT', '/api/v1/users/me/password'):
+        if (email == null) return http.Response('', 401);
+        if (users[email]!['password'] != body['currentPassword']) {
+          return _json(400, {'errors': {'currentPassword': 'is incorrect'}});
+        }
+        users[email]!['password'] = body['newPassword'] as String;
+        _endSessions(email, keepAccess: auth!.substring(7));
+        return http.Response('', 204);
+      case ('GET', '/api/v1/sessions'):
+        if (email == null) return http.Response('', 401);
+        return _json(200, [
+          for (final s in sessions.values.where((s) => s.email == email))
+            {
+              'id': s.id,
+              'deviceName': s.device,
+              'lastIp': '127.0.0.1',
+              'createdAt': now.toIso8601String(),
+              'lastUsedAt': now.toIso8601String(),
+              'current': s.access == auth!.substring(7),
+            },
+        ]);
+      case ('DELETE', '/api/v1/sessions'):
+        if (email == null) return http.Response('', 401);
+        _endSessions(email, keepAccess: auth!.substring(7));
+        return http.Response('', 204);
+      case ('DELETE', final path) when path.startsWith('/api/v1/sessions/'):
+        if (email == null) return http.Response('', 401);
+        final id = path.substring('/api/v1/sessions/'.length);
+        final entry = sessions.entries.where((e) => e.value.id == id && e.value.email == email).firstOrNull;
+        if (entry == null) return _json(404, {'errors': {'session': 'not found'}});
+        sessions.remove(entry.key);
+        tokens.remove(entry.value.access);
+        return http.Response('', 204);
       case ('GET', '/api/v1/users/me'):
         if (email == null) return http.Response('', 401);
         return _json(200, _public(users[email]!));
@@ -158,6 +222,36 @@ class FakeBackend {
         }
         members[id]!.removeWhere((m) => m.$1 == me);
         return http.Response('', 204);
+      case ('PATCH', ['servers', final id, 'members', final userId]):
+        if (roleIn(id) == null) return notFound;
+        if (roleIn(id) != 'OWNER') return _json(403, {'errors': {'permission': 'only the owner can change roles'}});
+        final i = members[id]!.indexWhere((m) => m.$1 == userId);
+        if (i < 0) return _json(404, {'errors': {'member': 'not found'}});
+        members[id]![i] = (userId, body['role'] as String);
+        realtime.emit('/topic/servers/$id', 'members.changed', {'serverId': id});
+        return _json(200, {'userId': userId, 'role': body['role']});
+      case ('DELETE', ['servers', final id, 'members', final userId]):
+        final mine = roleIn(id);
+        if (mine == null) return notFound;
+        final target = members[id]!.where((m) => m.$1 == userId).firstOrNull?.$2;
+        if (target == null) return _json(404, {'errors': {'member': 'not found'}});
+        final allowed = mine == 'OWNER' ? target != 'OWNER' : mine == 'ADMIN' && target == 'MEMBER';
+        if (!allowed) return _json(403, {'errors': {'permission': 'admins can only remove members'}});
+        members[id]!.removeWhere((m) => m.$1 == userId);
+        realtime.emit('/topic/servers/$id', 'members.changed', {'serverId': id});
+        realtime.emit('/topic/users/$userId', 'server.removed', {'serverId': id});
+        return http.Response('', 204);
+      case ('PUT', ['servers', final id, 'owner']):
+        if (roleIn(id) == null) return notFound;
+        if (roleIn(id) != 'OWNER') return forbidden;
+        final userId = body['userId'] as String;
+        final list = members[id]!;
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].$1 == me) list[i] = (me, 'ADMIN');
+          if (list[i].$1 == userId) list[i] = (userId, 'OWNER');
+        }
+        servers[id]!['ownerId'] = userId;
+        return _json(200, servers[id]!);
       case ('POST', ['servers', final id, 'invite']):
         if (roleIn(id) == null) return notFound;
         if (roleIn(id) == 'MEMBER') return forbidden;
@@ -303,11 +397,30 @@ class FakeBackend {
     }
   }
 
-  /// Logs [email] in without going through the API; returns the token.
-  String tokenFor(String email) {
-    final token = 'token-${tokens.length + 1}';
-    tokens[token] = email;
-    return token;
+  /// Logs [email] in without going through the API; returns the access token.
+  String tokenFor(String email) => sessionFor(email).access;
+
+  /// Logs [email] in without going through the API; returns the device's tokens.
+  AuthTokens sessionFor(String email, {String device = 'Test device'}) {
+    final pair = _startSession(email, device);
+    return AuthTokens(pair.access, pair.refresh);
+  }
+
+  ({String access, String refresh}) _startSession(String email, String device) {
+    final access = 'token-${++_ids}';
+    final refresh = 'refresh-${++_ids}';
+    tokens[access] = email;
+    sessions[refresh] = (email: email, access: access, device: device, id: 'session-${++_ids}');
+    return (access: access, refresh: refresh);
+  }
+
+  /// Signs out [email]'s devices, all but the one using [keepAccess].
+  void _endSessions(String email, {required String? keepAccess}) {
+    sessions.removeWhere((_, s) {
+      final end = s.email == email && s.access != keepAccess;
+      if (end) tokens.remove(s.access);
+      return end;
+    });
   }
 
   void addUser(String username, String email, String password) {

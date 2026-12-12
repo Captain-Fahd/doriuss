@@ -57,9 +57,10 @@ class AuthNotifier extends Notifier<AuthState> {
   @override
   AuthState build() {
     _repository = ref.watch(authRepositoryProvider);
-    // ApiClient signals when the server rejects our token mid-session.
+    // ApiClient signals when the session ends without us: revoked from another device, a password
+    // reset, or simply expired. Say so on the login screen rather than just dropping back to it.
     final sub = ref.watch(apiClientProvider).unauthorized.listen((_) {
-      if (state is Authenticated) state = const Unauthenticated();
+      if (state is Authenticated) state = const AuthError('You were signed out. Please log in again.');
     });
     ref.onDispose(sub.cancel);
     return const AuthLoading();
@@ -68,13 +69,13 @@ class AuthNotifier extends Notifier<AuthState> {
   bool get isLoading => state is AuthLoading;
   User? get user => switch (state) { Authenticated(:final user) => user, _ => null };
 
-  /// Call once at startup. A stored token is checked against the server, so an
-  /// expired token sends the user to login instead of a broken home screen.
+  /// Call once at startup. A stored session is checked against the server, so an
+  /// ended one sends the user to login instead of a broken home screen.
   Future<void> checkStoredAuth() async {
     _setState(const AuthLoading());
-    String? token;
+    Object? token;
     try {
-      token = await _repository.getStoredToken();
+      token = await _repository.getStoredTokens();
     } on Exception {
       // e.g. no keyring available on Linux. Signing in again beats an endless spinner.
       _setState(const Unauthenticated());
@@ -87,10 +88,9 @@ class AuthNotifier extends Notifier<AuthState> {
     try {
       _setState(Authenticated(await _repository.currentUser()));
     } on AuthException {
-      await _repository.logout();
-      _setState(const Unauthenticated());
+      _setState(const Unauthenticated()); // ApiClient has already cleared the tokens
     } on AppException catch (e) {
-      // Offline etc.: keep the token so a retry can still succeed.
+      // Offline etc.: keep the tokens so a retry can still succeed.
       _setState(AuthError(e.message));
     }
   }
@@ -103,7 +103,9 @@ class AuthNotifier extends Notifier<AuthState> {
     } on AuthException {
       _setState(const AuthError('Invalid email or password.'));
     } on AppException catch (e) {
-      _setState(_errorFrom(e));
+      _setState(e is ApiException && e.statusCode == 429
+          ? const AuthError('Too many attempts. Wait a minute and try again.')
+          : _errorFrom(e));
     }
   }
 
@@ -129,9 +131,11 @@ class AuthNotifier extends Notifier<AuthState> {
     }
   }
 
+  /// Signs this device out: here at once, and on the server as soon as it's reachable.
   Future<void> logout() async {
-    await _repository.logout();
+    final ending = _repository.logout();
     _setState(const Unauthenticated());
+    await ending;
   }
 
   /// Drop a stale error, e.g. when switching between login and register.

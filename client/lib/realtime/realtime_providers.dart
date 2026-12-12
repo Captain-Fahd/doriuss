@@ -14,7 +14,8 @@ import 'realtime.dart';
 final realtimeProvider = Provider<Realtime>((ref) {
   final userId = ref.watch(currentUserProvider.select((u) => u?.id));
   if (userId == null) return OfflineRealtime();
-  final realtime = StompRealtime(url: websocketUrl(apiBaseUrl), tokenStorage: ref.watch(tokenStorageProvider));
+  final api = ref.watch(apiClientProvider);
+  final realtime = StompRealtime(url: websocketUrl(apiBaseUrl), accessToken: api.accessToken);
   unawaited(realtime.start());
   ref.onDispose(realtime.dispose);
   return realtime;
@@ -33,9 +34,42 @@ class RealtimeStatusNotifier extends Notifier<RealtimeStatus> {
   }
 }
 
+/// A server the signed-in user was just removed from, for the shell to leave it and say so.
+class ServerRemoval {
+  const ServerRemoval(this.serverId, this.serverName);
+  final String serverId;
+  final String serverName;
+}
+
+final serverRemovalProvider = NotifierProvider<ServerRemovalNotifier, ServerRemoval?>(ServerRemovalNotifier.new);
+
+class ServerRemovalNotifier extends Notifier<ServerRemoval?> {
+  @override
+  ServerRemoval? build() => null;
+
+  void removed(ServerRemoval removal) => state = removal;
+}
+
+/// Events for the signed-in user alone: being removed from a server.
+final userLiveUpdatesProvider = Provider<void>((ref) {
+  final realtime = ref.watch(realtimeProvider);
+  final userId = ref.watch(currentUserProvider.select((u) => u?.id));
+  if (userId == null) return;
+  final sub = realtime.events(Topics.user(userId)).listen((event) {
+    if (event.type != 'server.removed') return;
+    final serverId = event.data['serverId'];
+    if (serverId is! String) return;
+    final name = ref.read(serverProvider(serverId))?.name ?? 'a server';
+    ref.read(serverRemovalProvider.notifier).removed(ServerRemoval(serverId, name));
+    ref.read(serversProvider.notifier).refresh();
+  });
+  ref.onDispose(sub.cancel);
+});
+
 /// Listens to every server the user is in and refreshes what another member changed:
 /// the server list, a server's channels, or its members. Watched by the signed-in shell.
 final serverLiveUpdatesProvider = Provider<void>((ref) {
+  ref.watch(userLiveUpdatesProvider);
   final realtime = ref.watch(realtimeProvider);
   // A string key, so the subscriptions are only rebuilt when the set of servers changes.
   final key = ref.watch(serversProvider.select((s) => (s.value ?? const []).map((s) => s.id).join(',')));

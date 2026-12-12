@@ -1,13 +1,19 @@
+import '../core/token_storage.dart';
+
 // JSON shapes for /api/v1/auth/* and /api/v1/users/me.
 // Hand-written fromJson/toJson, following the pattern in ping.dart.
 
 class LoginRequest {
-  const LoginRequest({required this.email, required this.password});
+  const LoginRequest({required this.email, required this.password, this.deviceName});
 
   final String email;
   final String password;
 
-  Map<String, Object?> toJson() => {'email': email, 'password': password};
+  /// Shown in the account's device list.
+  final String? deviceName;
+
+  Map<String, Object?> toJson() =>
+      {'email': email, 'password': password, if (deviceName != null) 'deviceName': deviceName};
 }
 
 class RegisterRequest {
@@ -59,14 +65,47 @@ class User {
   String toString() => 'User{id: $id, username: $username}';
 }
 
-/// The server's reply to a successful login: a token plus the user's profile.
+/// The server's reply to a successful login: the tokens plus the user's profile.
 class AuthResponse {
-  const AuthResponse({required this.token, required this.user});
+  const AuthResponse({required this.tokens, required this.user});
 
-  final String token;
+  final AuthTokens tokens;
   final User user;
 
   static AuthResponse fromJson(Map<String, Object?> json) {
-    return AuthResponse(token: json['token'] as String, user: User.fromJson(json));
+    return AuthResponse(
+      tokens: AuthTokens(json['accessToken'] as String, json['refreshToken'] as String),
+      user: User.fromJson(json),
+    );
   }
+}
+
+/// One signed-in device, from `GET /api/v1/sessions`.
+class DeviceSession {
+  const DeviceSession({
+    required this.id,
+    required this.deviceName,
+    required this.lastUsedAt,
+    required this.createdAt,
+    required this.current,
+    this.lastIp,
+  });
+
+  final String id;
+  final String deviceName;
+  final DateTime lastUsedAt;
+  final DateTime createdAt;
+  final String? lastIp;
+
+  /// The device asking.
+  final bool current;
+
+  static DeviceSession fromJson(Map<String, Object?> json) => DeviceSession(
+        id: json['id'] as String,
+        deviceName: json['deviceName'] as String,
+        lastUsedAt: DateTime.parse(json['lastUsedAt'] as String),
+        createdAt: DateTime.parse(json['createdAt'] as String),
+        lastIp: json['lastIp'] as String?,
+        current: json['current'] as bool? ?? false,
+      );
 }

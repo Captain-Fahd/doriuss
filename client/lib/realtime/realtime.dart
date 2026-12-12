@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:stomp_dart_client/stomp_dart_client.dart';
 
-import '../core/token_storage.dart';
 
 /// Where live events arrive. Mirrors the backend's `Topics`.
 abstract final class Topics {
@@ -12,6 +11,9 @@ abstract final class Topics {
 
   /// presence, channels.changed, members.changed, server.updated, server.deleted
   static String server(String serverId) => '/topic/servers/$serverId';
+
+  /// server.removed: only this user hears it
+  static String user(String userId) => '/topic/users/$userId';
 
   static String typing(String channelId) => '/app/channels/$channelId/typing';
 }
@@ -88,12 +90,22 @@ String websocketUrl(String apiBaseUrl) {
   return base.replace(scheme: base.scheme == 'https' ? 'wss' : 'ws', path: '/ws').toString();
 }
 
-/// STOMP over a WebSocket, authenticated with the stored token in the CONNECT frame.
+/// Gives the access token for a (re)connect; [force] renews it first. Null when signed out.
+typedef AccessTokenSource = Future<String?> Function({bool force});
+
+/// STOMP over a WebSocket, authenticated with an access token in the CONNECT frame.
+///
+/// Access tokens are short-lived, so each (re)connect asks [accessToken] for a current one. If the
+/// server refuses the CONNECT (an ERROR frame), the next attempt forces a renewal: a revoked session
+/// then fails to renew, which signs the app out.
 class StompRealtime implements Realtime {
-  StompRealtime({required this.url, required TokenStorage tokenStorage}) : _tokens = tokenStorage;
+  // ignore: prefer_initializing_formals
+  StompRealtime({required this.url, required AccessTokenSource accessToken}) : _accessToken = accessToken;
 
   final String url;
-  final TokenStorage _tokens;
+  final AccessTokenSource _accessToken;
+  final _connectHeaders = <String, String>{};
+  var _renewToken = false;
 
   final _topics = <String, _Topic>{};
   final _statusController = StreamController<RealtimeStatus>.broadcast();
@@ -107,14 +119,17 @@ class StompRealtime implements Realtime {
   @override
   Stream<RealtimeStatus> get statusChanges => _statusController.stream;
 
-  /// Reads the token and starts connecting; reconnects on its own after that.
+  /// Starts connecting; reconnects on its own after that.
   Future<void> start() async {
-    final token = await _tokens.read();
-    if (_disposed || token == null) return;
+    if (_disposed || !await _setToken()) return;
     final client = StompClient(
       config: StompConfig(
         url: url,
-        stompConnectHeaders: {'Authorization': 'Bearer $token'},
+        // The same map each time: beforeConnect puts a current token in it before every attempt.
+        stompConnectHeaders: _connectHeaders,
+        beforeConnect: () async {
+          await _setToken();
+        },
         // Match the server's 10s heartbeats, so a dead connection is noticed on both ends.
         heartbeatIncoming: const Duration(seconds: 10),
         heartbeatOutgoing: const Duration(seconds: 10),
@@ -128,11 +143,27 @@ class StompRealtime implements Realtime {
         },
         onWebSocketDone: _lost,
         onWebSocketError: (_) => _lost(),
-        onStompError: (_) => _lost(),
+        onStompError: (_) {
+          _renewToken = true; // most likely the token was refused
+          _lost();
+        },
       ),
     );
     _client = client;
     client.activate();
+  }
+
+  /// Puts a current token into the CONNECT headers. False when signed out.
+  Future<bool> _setToken() async {
+    try {
+      final token = await _accessToken(force: _renewToken);
+      _renewToken = false;
+      if (token == null) return false;
+      _connectHeaders['Authorization'] = 'Bearer $token';
+      return true;
+    } on Object {
+      return _connectHeaders.isNotEmpty; // offline: try with what we have, and renew next time
+    }
   }
 
   void _lost() {

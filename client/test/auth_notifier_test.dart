@@ -2,6 +2,7 @@ import 'package:client/auth/auth_notifier.dart';
 import 'package:client/core/api_client.dart';
 import 'package:client/core/providers.dart';
 import 'package:client/core/token_storage.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -11,7 +12,7 @@ import 'test_app.dart';
 /// Storage whose reads fail, like a Linux session with no keyring.
 class _BrokenStorage extends InMemoryTokenStorage {
   @override
-  Future<String?> read() async => throw Exception('no secret service');
+  Future<AuthTokens?> read() async => throw Exception('no secret service');
 }
 
 void main() {
@@ -46,16 +47,15 @@ void main() {
   });
 
   test('valid stored token restores the session', () async {
-    backend.tokens['saved'] = 'john@example.com';
-    await storage.write('saved');
+    await storage.write(backend.sessionFor('john@example.com'));
 
     await vm.checkStoredAuth();
 
     expect(container.read(currentUserProvider)?.username, 'john');
   });
 
-  test('rejected stored token is cleared', () async {
-    await storage.write('expired');
+  test('a session that ended elsewhere is cleared at startup', () async {
+    await storage.write(const AuthTokens('expired', 'revoked'));
 
     await vm.checkStoredAuth();
 
@@ -64,13 +64,14 @@ void main() {
   });
 
   test('offline at startup keeps the token and reports an error', () async {
-    await storage.write('saved');
+    final saved = backend.sessionFor('john@example.com');
+    await storage.write(saved);
     backend.offline = true;
 
     await vm.checkStoredAuth();
 
     expect(state(), isA<AuthError>());
-    expect(await storage.read(), 'saved');
+    expect(await storage.read(), saved);
   });
 
   test('login success stores the token and authenticates', () async {
@@ -107,21 +108,39 @@ void main() {
     expect(error.fieldErrors, {'email': 'is already registered'});
   });
 
-  test('a 401 mid-session signs the user out', () async {
+  test('login names this device', () async {
     await vm.login('john@example.com', 'Password123');
-    backend.tokens.clear(); // server forgets the token (expired)
+
+    expect(backend.sessions.values.single.device, isNotEmpty);
+    expect(backend.sessions.values.single.device, isNot('Unknown device'));
+  });
+
+  test('an access token that expired mid-session is renewed silently', () async {
+    await vm.login('john@example.com', 'Password123');
+    backend.tokens.clear(); // the server no longer accepts the access token
+
+    await api.get('/api/v1/ping');
+
+    expect(state(), isA<Authenticated>());
+  });
+
+  test('a session revoked elsewhere signs the user out and says so', () async {
+    await vm.login('john@example.com', 'Password123');
+    backend.tokens.clear();
+    backend.sessions.clear(); // signed out from another device
 
     await expectLater(api.get('/api/v1/ping'), throwsA(anything));
     await Future<void>.delayed(Duration.zero);
 
-    expect(state(), isA<Unauthenticated>());
+    expect((state() as AuthError).message, 'You were signed out. Please log in again.');
   });
 
-  test('logout clears the token', () async {
+  test('logout ends the session on the server too', () async {
     await vm.login('john@example.com', 'Password123');
     await vm.logout();
 
     expect(state(), isA<Unauthenticated>());
     expect(await storage.read(), isNull);
+    expect(backend.sessions, isEmpty);
   });
 }
