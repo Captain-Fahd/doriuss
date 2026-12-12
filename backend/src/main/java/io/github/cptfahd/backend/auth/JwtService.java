@@ -15,7 +15,10 @@ import java.time.Instant;
 import java.util.Date;
 import java.util.UUID;
 
-/** Issues and verifies HS256-signed access tokens whose subject is the user's UUID. */
+/**
+ * Issues and verifies HS256-signed access tokens. The subject is the user's UUID and {@code sid} names the
+ * {@link AuthSession} the token belongs to; {@link AccessTokenAuthenticator} also checks that session.
+ */
 @Service
 public class JwtService {
 
@@ -44,10 +47,17 @@ public class JwtService {
         this.clock = clock;
     }
 
-    public String generateToken(UUID userId) {
+    /** The claims an access token is trusted for, once its signature and expiry check out. */
+    public record AccessToken(UUID userId, UUID sessionId) {
+    }
+
+    static final String SESSION_CLAIM = "sid";
+
+    public String generateToken(UUID userId, UUID sessionId) {
         Instant now = clock.instant();
         return Jwts.builder()
                 .subject(userId.toString())
+                .claim(SESSION_CLAIM, sessionId.toString())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plus(expiration)))
                 .signWith(key, Jwts.SIG.HS256)
@@ -68,13 +78,23 @@ public class JwtService {
                 .getPayload();
     }
 
-    /** Convenience: verifies the token and returns its subject as a user id. */
-    public UUID extractUserId(String token) {
-        String subject = parseToken(token).getSubject();
+    /** How long a new access token lasts. */
+    public Duration expiration() {
+        return expiration;
+    }
+
+    /**
+     * Verifies the token and returns its user and session.
+     *
+     * @throws JwtException if it is invalid, expired, or lacks either id (e.g. a token from before sessions)
+     */
+    public AccessToken parseAccessToken(String token) {
+        Claims claims = parseToken(token);
         try {
-            return UUID.fromString(subject);
+            return new AccessToken(UUID.fromString(claims.getSubject()),
+                    UUID.fromString(claims.get(SESSION_CLAIM, String.class)));
         } catch (IllegalArgumentException | NullPointerException e) {
-            throw new io.jsonwebtoken.MalformedJwtException("Token subject is not a user id");
+            throw new io.jsonwebtoken.MalformedJwtException("Token lacks a user or session id");
         }
     }
 }

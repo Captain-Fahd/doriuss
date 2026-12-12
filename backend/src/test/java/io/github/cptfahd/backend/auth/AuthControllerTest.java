@@ -55,6 +55,9 @@ class AuthControllerTest {
     @Autowired
     JwtProperties jwtProperties;
 
+    @Autowired
+    SessionService sessionService;
+
     @BeforeEach
     void cleanDatabase() {
         userRepository.deleteAll();
@@ -156,7 +159,7 @@ class AuthControllerTest {
                                 """.formatted(email, password)))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        return JsonPath.read(json, "$.token");
+        return JsonPath.read(json, "$.accessToken");
     }
 
     @Test
@@ -169,7 +172,9 @@ class AuthControllerTest {
                                 {"email": "JOHN@example.com", "password": "Password123"}
                                 """))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.token", notNullValue()))
+                .andExpect(jsonPath("$.accessToken", notNullValue()))
+                .andExpect(jsonPath("$.refreshToken", notNullValue()))
+                .andExpect(jsonPath("$.expiresIn").value(900))
                 .andExpect(jsonPath("$.id", notNullValue()))
                 .andExpect(jsonPath("$.username").value("johndoe"))
                 .andExpect(jsonPath("$.email").value("john@example.com"))
@@ -247,8 +252,11 @@ class AuthControllerTest {
     void pingWithExpiredTokenReturns401() throws Exception {
         register("johndoe", "john@example.com", "Password123");
         UUID userId = userRepository.findAll().getFirst().getId();
-        Instant issued = Instant.now().minus(jwtProperties.expiration()).minus(Duration.ofDays(1));
-        String expired = new JwtService(jwtProperties, Clock.fixed(issued, ZoneOffset.UTC)).generateToken(userId);
+        String live = sessionService.start(userId, "test", null).accessToken();
+        UUID sessionId = jwtService.parseAccessToken(live).sessionId();
+        Instant issued = Instant.now().minus(jwtProperties.expiration()).minus(Duration.ofMinutes(1));
+        String expired = new JwtService(jwtProperties, Clock.fixed(issued, ZoneOffset.UTC))
+                .generateToken(userId, sessionId);
 
         mockMvc.perform(get("/api/v1/ping").header("Authorization", "Bearer " + expired))
                 .andExpect(status().isUnauthorized());
@@ -262,7 +270,7 @@ class AuthControllerTest {
 
     @Test
     void tokenForDeletedUserReturns401() throws Exception {
-        String token = jwtService.generateToken(UUID.randomUUID());
+        String token = jwtService.generateToken(UUID.randomUUID(), UUID.randomUUID());
 
         mockMvc.perform(get("/api/v1/ping").header("Authorization", "Bearer " + token))
                 .andExpect(status().isUnauthorized());

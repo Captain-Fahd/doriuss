@@ -3,6 +3,7 @@ package io.github.cptfahd.backend.support;
 import org.springframework.context.annotation.Import;
 import com.jayway.jsonpath.JsonPath;
 import io.github.cptfahd.backend.auth.JwtService;
+import io.github.cptfahd.backend.auth.SessionService;
 import io.github.cptfahd.backend.auth.User;
 import io.github.cptfahd.backend.auth.UserRepository;
 import io.github.cptfahd.backend.channels.ChannelRepository;
@@ -55,6 +56,8 @@ public abstract class ApiIntegrationTest {
     protected MessageRepository messageRepository;
     @Autowired
     protected JwtService jwtService;
+    @Autowired
+    protected SessionService sessionService;
 
     @BeforeEach
     void cleanDatabase() {
@@ -65,7 +68,7 @@ public abstract class ApiIntegrationTest {
         userRepository.deleteAll();
     }
 
-    /** Saves a user and returns a valid bearer token for them. */
+    /** Saves a user, signs them in on one device, and returns that device's access token. */
     protected String tokenFor(String username) {
         User user = userRepository.save(User.builder()
                 .username(username)
@@ -73,7 +76,7 @@ public abstract class ApiIntegrationTest {
                 .email(username + "@example.com")
                 .passwordHash("not-a-real-hash")
                 .build());
-        return jwtService.generateToken(user.getId());
+        return sessionService.start(user.getId(), "test device", "127.0.0.1").accessToken();
     }
 
     protected ResultActions call(String method, String token, String path, String jsonBody) throws Exception {

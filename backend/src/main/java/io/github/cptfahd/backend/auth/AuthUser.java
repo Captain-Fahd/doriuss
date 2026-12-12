@@ -11,13 +11,19 @@ import java.util.UUID;
  * The authenticated principal stored in the SecurityContext.
  * Spring's "username" here is the email, since that is what users log in with.
  * Read it in controllers with {@code @AuthenticationPrincipal AuthUser user}.
+ *
+ * @param sessionId the signed-in device the request came from; null only while logging in
  */
-public record AuthUser(UUID id, String username, String displayName, String email, String passwordHash)
-        implements UserDetails {
+public record AuthUser(UUID id, String username, String displayName, String email, String passwordHash,
+                       UUID sessionId) implements UserDetails {
 
     public static AuthUser from(User user) {
+        return from(user, null);
+    }
+
+    public static AuthUser from(User user, UUID sessionId) {
         return new AuthUser(user.getId(), user.getUsername(), user.getDisplayName(), user.getEmail(),
-                user.getPasswordHash());
+                user.getPasswordHash(), sessionId);
     }
 
     @Override
@@ -32,7 +38,7 @@ public record AuthUser(UUID id, String username, String displayName, String emai
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
-        return List.of(); // roles arrive with servers/membership in Phase 2+
+        return List.of(); // roles are per server (Membership), not global
     }
 
     @Override

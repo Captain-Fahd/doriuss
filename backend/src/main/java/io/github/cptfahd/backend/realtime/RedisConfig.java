@@ -13,10 +13,12 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 public class RedisConfig {
 
     @Bean
-    RedisMessageListenerContainer realtimeListenerContainer(RedisConnectionFactory connectionFactory, RedisRelay relay) {
+    RedisMessageListenerContainer realtimeListenerContainer(RedisConnectionFactory connectionFactory, RedisRelay relay,
+                                                            ControlRelay control) {
         RedisMessageListenerContainer container = new RedisMessageListenerContainer();
         container.setConnectionFactory(connectionFactory);
         container.addMessageListener(relay, ChannelTopic.of(RealtimeBroadcaster.REDIS_CHANNEL));
+        container.addMessageListener(control, ChannelTopic.of(ControlRelay.REDIS_CHANNEL));
         return container;
     }
 }
